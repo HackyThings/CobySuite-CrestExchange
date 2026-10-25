@@ -3,15 +3,13 @@
 --
 -- Quote.Build(obs, sel, opts)
 --   sel  = { productKey, crests }            crests = how many to receive
---   opts = { reserve, unsettled = { [tierKey] = crests }, capPacks, planning }
+--   opts = { reserve, capPacks, planning }
 --
 -- Max packs is the smallest of these limits, and the quote names the one
 -- that binds (limiter), so the Max button's tooltip can say why:
 --   purchasable  the merchant marks the offer unavailable
 --   balance      source crests after the reserve, divided by the price
 --                ("reserve" when the reserve is what cut it)
---   room         uncommitted destination room divided by the pack's yield
---                (the full-yield policy); unknown room allows nothing
 --   stock        the merchant's limited stock, when it has one
 --   bags         space for more packs
 --   resume       what is left of a paused order's approved amount
@@ -20,22 +18,21 @@
 -- status "rounding" offers the pack amount below and above (the one above
 -- only when it fits Max).
 --
--- The balance limit counts only crests you hold: a trade never opens packs.
--- sourcePacks (Currency.Openable over the source tier's unopened packs) lets
--- the window say when opening them first would pay for it, which a plan does
--- (Task #292), or when the cap keeps them shut.
+-- The crests have no cap (Task #297), so the destination never limits a
+-- trade. The balance limit counts only crests you hold: a trade never opens
+-- packs. sourcePacks (the source tier's unopened packs and the crests they
+-- hold) lets the window say when opening them first would pay for it, which
+-- a plan does (Task #292).
 -------------------------------------------------------------------------------
 
 local Quote = {}
 CobysCrestExchange.Quote = Quote
 
 local Seasons = CobysCrestExchange.Seasons
-local Currency = CobysCrestExchange.Currency
 local INF = math.huge
 
--- Ties go to the most basic cause: a tier at its cap is the reason even when
--- Vaskarn also greys the trade out (he does once the cap is reached)
-local TIE_ORDER = { "unknown_room", "room", "purchasable", "reserve", "balance", "stock", "bags", "resume" }
+-- Ties go to the most basic cause
+local TIE_ORDER = { "purchasable", "reserve", "balance", "stock", "bags", "resume" }
 
 -- The offer to quote: the live one at the vendor, else the last one seen there
 local function FindOffer(obs, productKey, planning)
@@ -55,9 +52,9 @@ local function FindOffer(obs, productKey, planning)
   return nil, true
 end
 
-local function Limits(obs, offer, src, dst, opts, productKey)
+local function Limits(obs, offer, src, opts, productKey)
   local limits = {}
-  local cost, yield = offer.costPerUnit, offer.yieldPerUnit
+  local cost = offer.costPerUnit
   if offer.isPurchasable == false then limits.purchasable = 0 end
   local held = src.currency.ok and src.currency.quantity or 0
   local reserve = opts.reserve or 0
@@ -67,18 +64,11 @@ local function Limits(obs, offer, src, dst, opts, productKey)
   else
     limits.balance = afterReserve
   end
-  local unsettled = opts.unsettled and opts.unsettled[dst.tier.key] or 0
-  local uncommitted = Currency.Uncommitted(dst.room, dst.packedCrests, unsettled)
-  if uncommitted == nil then
-    limits.unknown_room = 0
-  elseif uncommitted ~= INF then
-    limits.room = math.floor(uncommitted / yield)
-  end
   if type(offer.numAvailable) == "number" and offer.numAvailable >= 0 then limits.stock = offer.numAvailable end
   local space = obs.packSpace and obs.packSpace[productKey]
   if space then limits.bags = space end
   if opts.capPacks then limits.resume = opts.capPacks end
-  return limits, uncommitted
+  return limits
 end
 
 local function Smallest(limits)
@@ -105,10 +95,6 @@ end
 
 local function Problems(obs, q, dst)
   local list = {}
-  if q.limiter == "unknown_room" then list[#list + 1] = { kind = "unknown_room" } end
-  if q.limiter == "room" and q.maxPacks == 0 then
-    list[#list + 1] = { kind = "capped", room = q.uncommitted, yield = q.yield }
-  end
   if (q.limiter == "balance" or q.limiter == "reserve") and q.maxPacks == 0 then
     list[#list + 1] = { kind = "balance", need = q.cost }
   end
@@ -129,7 +115,7 @@ function Quote.Build(obs, sel, opts)
   local src, dst = obs.tiers[product.from], obs.tiers[product.to]
   if not src or not dst then return { status = "none" } end
 
-  local limits, uncommitted = Limits(obs, offer, src, dst, opts, sel.productKey)
+  local limits = Limits(obs, offer, src, opts, sel.productKey)
   local maxPacks, limiter = Smallest(limits)
   local yield, cost = offer.yieldPerUnit, offer.costPerUnit
   local status, rounding = AmountStatus(sel.crests, yield, maxPacks)
@@ -142,21 +128,14 @@ function Quote.Build(obs, sel, opts)
     reserve = opts.reserve or 0, planning = planning,
     sourceBefore = src.currency.ok and src.currency.quantity or nil,
     destBefore = dst.currency.ok and dst.currency.quantity or nil,
-    roomKind = dst.room.kind, uncommitted = uncommitted,
     signature = offer.signature,
   }
   q.sourceAfter = q.sourceBefore and (q.sourceBefore - q.spend) or nil
   q.destAfterOpen = q.destBefore and (q.destBefore + q.crests) or nil
-  if uncommitted and uncommitted ~= INF then q.roomAfter = math.max(0, uncommitted - q.crests) end
-  q.sourcePacks = Currency.Openable(src.room, src.packList)
+  q.sourcePacks = { packs = src.packs or 0, crests = src.packedCrests or 0 }
   q.problems = Problems(obs, q, dst)
   q.fingerprint = table.concat({ q.key, packs, q.spend, q.crests, cost, tostring(offer.signature) }, "|")
   return q
-end
-
--- A quote with no amount, for "up to N now" lines
-function Quote.MaxFor(obs, productKey, opts)
-  return Quote.Build(obs, { productKey = productKey }, opts)
 end
 
 -------------------------------------------------------------------------------
@@ -172,7 +151,6 @@ function C.Options(obs, product)
   local planFloor = Session and Session.ResumeReserve and Session.ResumeReserve(product.from)
   return {
     reserve = planFloor or (src and Store.GetReserve(src.currencyID) or 0),
-    unsettled = Session and Session.Unsettled(obs) or {},
     capPacks = C.selection and C.selection.capPacks or nil,
     planning = not (obs.merchant and obs.merchant.isExchange),
   }

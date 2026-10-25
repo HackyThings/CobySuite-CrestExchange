@@ -7,9 +7,9 @@
 -- now, and its tooltip names what limits it. An amount that isn't a whole
 -- number of packs offers the two pack amounts around it as buttons (never
 -- rounded silently). The ladder previews the single trade: both balances
--- before and after all packs open, and the room left; the reserve sits under
--- it. Enter only commits the number; Review Exchange opens the Review page,
--- where buying is confirmed.
+-- before and after all packs open, and what you spend and receive; the
+-- reserve sits under it. Enter only commits the number; Review Exchange opens
+-- the Review page, where buying is confirmed.
 -------------------------------------------------------------------------------
 
 local Views = CobysCrestExchange.Views
@@ -106,7 +106,7 @@ local function PreviewModel(page, ctx, q)
       node.sub = "You spend " .. T.Count(q.spend)
     elseif ok and tier.key == q.destTier and q.destBefore then
       node.value, node.valueColor = T.Change(q.destBefore, q.destAfterOpen), { 0.3, 1, 0.3 }
-      node.sub = q.roomKind == "none" and "No cap" or ("Room after: " .. T.Count(q.roomAfter))
+      node.sub = "You receive " .. T.Count(q.crests)
     end
     node.glow = tier.key == q.destTier
     model.nodes[tier.key] = node
@@ -182,11 +182,9 @@ local function ProblemLines(page, q, ctx)
   local direction = T.Direction(q, page.season)
   if direction then lines[#lines + 1] = U.WrapColor(U.Colors.CAUTION_ORANGE, direction) end
   for _, p in ipairs(q.problems or {}) do
-    if p.kind == "capped" then lines[#lines + 1] = T.CappedLine(page.season, q.destTier, q.yield, p.room)
-    elseif p.kind == "unknown_room" then lines[#lines + 1] = T.Limiter("unknown_room")
-    elseif p.kind == "balance" then lines[#lines + 1] = string.format("Not enough %s: one pack costs %s.",
+    if p.kind == "balance" then lines[#lines + 1] = string.format("Not enough %s: one pack costs %s.",
       T.Tier(page.season, q.sourceTier), T.Count(p.need))
-    elseif p.kind == "existing_packs" then lines[#lines + 1] = string.format("You already have %s unopened; their crests count against the room.",
+    elseif p.kind == "existing_packs" then lines[#lines + 1] = string.format("You also have %s of this kind unopened in your bags.",
       T.Packs(p.packs))
     elseif p.kind == "combat" then lines[#lines + 1] = T.Pause("combat") end
   end

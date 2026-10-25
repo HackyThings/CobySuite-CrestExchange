@@ -15,6 +15,19 @@ CobysCrestExchange.Data = CobysCrestExchange.Data or {}
 
 CobysCrestExchange.Data.Changelog = {
   {
+    version = "1.0.3",
+    title = "No more crest caps, fewer presses",
+    date = "2026-10-24",
+    changed = {
+      "Crest caps: gone, so nothing is held back or paused for a cap",
+      "Tier rows: your balance under Held, and the crests in unopened packs",
+      "Choosing a tier: starts at one pack with the best route picked",
+      "Open Packs: opens your first pack with the same press",
+      "Plans: the next step buys itself while Vaskarn's window stays open",
+      "Smaller wording improvements",
+    },
+  },
+  {
     version = "1.0.2",
     title = "Patch 12.1.5",
     date = "2026-10-13",

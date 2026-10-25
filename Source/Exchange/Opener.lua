@@ -9,8 +9,7 @@
 --     with a merchant open, a bag-slot use sells the item
 --   * past the order's quota (at most N copies of the recognized pack)
 --   * with no unlocked pack in the bags, or a loot window pending
---   * when the destination has less raw room than one pack holds (the
---     conservative policy until the cap rule is verified)
+-- (the crests have no cap, so any pack may open; Task #297)
 --
 -- Baseline saves the pack count and destination balance when an open
 -- starts; Delta returns the packs gone and the crests gained since then (nil
@@ -43,12 +42,6 @@ function Opener.MayOpen(order, ledger, obs, lootPending)
   if count <= 0 then return false, "no_pack" end
   local bag, why = Inventory.FindSlot(order.itemID)
   if not bag then return false, why == "locked" and "locked" or "no_pack" end
-  local dst = DestTier(order, obs)
-  if not dst or dst.room.raw == nil then return false, "unknown_room" end
-  local product = obs.season and Seasons.ProductByKey(obs.season, order.key)
-  if (not product or product.requiresOpeningHeadroom) and dst.room.raw < order.yield then
-    return false, "capped"
-  end
   return true
 end
 

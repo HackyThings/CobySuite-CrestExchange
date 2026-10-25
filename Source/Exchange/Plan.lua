@@ -11,12 +11,11 @@
 --                                            be spent (others are passed
 --                                            through: crests made there are
 --                                            used, the balance is kept)
---            reserves = { [currencyID] = n }, unsettled = { [tierKey] = n } }
+--            reserves = { [currencyID] = n } }
 --
 -- Every step must be offered (live at the vendor, or last seen there when
--- planning), and its packs must fit the destination's uncommitted room
--- whole (the conservative cap policy, as for a single trade). Max is the
--- largest target that passes, with what stopped it named.
+-- planning), in stock and fit the bags; the crests have no cap (Task #297).
+-- Max is the largest target that passes, with what stopped it named.
 --
 -- Packs already in the bags count (Cobanyte, 2026-09-30): the target tier's
 -- unopened packs reduce what is bought, and the packs of a tier the plan may
@@ -24,9 +23,7 @@
 --   { kind = "open", key, itemID, to, packs, yield, cost = 0, spend = 0 }
 -- placed just before the trade that spends those crests (the target's last).
 -- An open step needs no vendor and buys nothing. Every kind of pack counts,
--- reward packs too (Task #292), smallest first, each with its own yield; a
--- pack opens only into raw room (as Opener.MayOpen requires), so one the cap
--- blocks is left out and the plan buys instead. Plan.Waiting names those.
+-- reward packs too (Task #292), smallest first, each with its own yield.
 --
 -- Steps come out in the order they run: the lowest trade first. Session
 -- runs them one after another: buy, open every pack, then the next step.
@@ -36,8 +33,6 @@ local Plan = {}
 CobysCrestExchange.Plan = Plan
 
 local Seasons = CobysCrestExchange.Seasons
-local Currency = CobysCrestExchange.Currency
-local INF = math.huge
 local MAX_PACKS = 500
 
 -- The live offer at the vendor, else the last one seen there
@@ -72,23 +67,16 @@ local function Held(obs, season, tierKey)
   return list
 end
 
--- Open steps for `need` crests from held packs: smallest first, each whole,
--- and only as many as the tier's raw room takes now (unknown room: none).
+-- Open steps for `need` crests from held packs: smallest first, each whole.
 -- A pack can give more than is needed; the rest stays in the balance.
-local function OpenSteps(obs, held, need, tierKey)
-  local t = obs.tiers[tierKey]
-  local left = t and t.room and t.room.raw
+local function OpenSteps(held, need, tierKey)
   local steps, got = {}, 0
   for _, h in ipairs(held) do
-    if got >= need or left == nil then break end
+    if got >= need then break end
     local n = math.min(h.count, math.ceil((need - got) / h.yield))
-    if left ~= INF then n = math.min(n, math.floor(left / h.yield)) end
-    if n > 0 then
-      steps[#steps + 1] = { kind = "open", key = h.key, itemID = h.itemID, to = tierKey, packs = n, yield = h.yield,
-        cost = 0, spend = 0 }
-      got = got + n * h.yield
-      if left ~= INF then left = left - n * h.yield end
-    end
+    steps[#steps + 1] = { kind = "open", key = h.key, itemID = h.itemID, to = tierKey, packs = n, yield = h.yield,
+      cost = 0, spend = 0 }
+    got = got + n * h.yield
   end
   return steps, got
 end
@@ -119,7 +107,7 @@ function Plan.Chain(obs, season, targetIndex, packs, opts)
   local topProduct = UpInto(season, top.key)
   local topOffer = topProduct and Offer(obs, topProduct.key)
   local topYield = topOffer and topOffer.yieldPerUnit or (topProduct and topProduct.yield) or 10
-  local opens, fromHeld = OpenSteps(obs, Held(obs, season, top.key), packs * topYield, top.key)
+  local opens, fromHeld = OpenSteps(Held(obs, season, top.key), packs * topYield, top.key)
   packs = math.max(0, packs - math.floor(fromHeld / topYield))
   if packs == 0 then return opens, nil, nil, false end
   for k = targetIndex, 2, -1 do
@@ -133,11 +121,6 @@ function Plan.Chain(obs, season, targetIndex, packs, opts)
     planning = planning or seen
     local yield, cost = offer.yieldPerUnit, offer.costPerUnit
     local n = (k == targetIndex) and packs or math.ceil(needCrests / yield)
-    local dst = obs.tiers[toTier.key]
-    local unsettled = opts.unsettled and opts.unsettled[toTier.key] or 0
-    local room = dst and Currency.Uncommitted(dst.room, dst.packedCrests, unsettled)
-    if room == nil then return nil, "unknown_room", toTier.key end
-    if room ~= INF and n * yield > room then return nil, "room", toTier.key end
     if offer.numAvailable and offer.numAvailable >= 0 and n > offer.numAvailable then return nil, "stock", toTier.key end
     -- Each step's packs are bought when it starts, so each must fit the bags on its own
     local space = obs.packSpace and obs.packSpace[product.key]
@@ -151,7 +134,7 @@ function Plan.Chain(obs, season, targetIndex, packs, opts)
       -- This tier's own packs make up what its balance lacks, opened first;
       -- what they give fills the tier's reserve before it can be spent
       local deficit = Deficit(obs, fromTier, opts)
-      local more, got = OpenSteps(obs, Held(obs, season, fromTier.key), req - avail + deficit, fromTier.key)
+      local more, got = OpenSteps(Held(obs, season, fromTier.key), req - avail + deficit, fromTier.key)
       for i = #more, 1, -1 do table.insert(steps, 1, more[i]) end
       avail = avail + math.max(0, got - deficit)
       short = math.max(0, deficit - got)
@@ -210,8 +193,7 @@ function Plan.Build(obs, targetKey, crests, opts)
   local yield = topOffer and topOffer.yieldPerUnit or (top and top.yield) or 10
   local maxPacks, limiter, limitTier = MaxPacks(obs, season, index, opts)
   local plan = { target = targetKey, yield = yield, maxPacks = maxPacks, maxCrests = maxPacks * yield,
-    limiter = limiter, limitTier = limitTier, crests = crests, steps = {}, opts = opts,
-    waiting = Plan.Waiting(obs, targetKey, opts) }
+    limiter = limiter, limitTier = limitTier, crests = crests, steps = {}, opts = opts }
   if crests == nil then plan.status = "empty"; return plan end
   if type(crests) ~= "number" or crests <= 0 or crests ~= math.floor(crests) then plan.status = "invalid"; return plan end
   if crests % yield ~= 0 then
@@ -280,28 +262,6 @@ function Plan.ChooseRoute(routes, picked, hasAmount)
     if r.open and not r.down and (not best or (r.max or 0) > (best.max or 0)) then best = r end
   end
   return best
-end
-
--- The packs a plan into targetKey would use but can't open now: the
--- target's, and those of each tier it may spend (opts.spend), whose crests
--- don't fit under the tier's cap. { { tier, packs, crests } }, lowest tier
--- first; the window says what frees each (Text.WaitFor)
-function Plan.Waiting(obs, targetKey, opts)
-  local list = {}
-  local season = obs and obs.season
-  local index = season and Seasons.TierIndex(season, targetKey)
-  if not index then return list end
-  for i = 1, index do
-    local tier = season.tiers[i]
-    local t = obs.tiers[tier.key]
-    if t and (i == index or (opts and opts.spend and opts.spend[tier.key])) then
-      local o = Currency.Openable(t.room, t.packList)
-      if o.fitPacks < o.packs then
-        list[#list + 1] = { tier = tier.key, packs = o.packs - o.fitPacks, crests = o.crests - o.fitCrests }
-      end
-    end
-  end
-  return list
 end
 
 -- The tiers whose balance a plan into targetKey could spend: every tier below it

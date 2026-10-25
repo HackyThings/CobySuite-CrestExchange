@@ -128,7 +128,7 @@ local function KeyCard(window)
   else
     card.title = name .. " can advance an exchange"
     card.state, card.stateText = "ok", "Bound"
-    card.description = "One press per step, while the exchange window shows its button."
+    card.description = "One press per pack, or per step that waits for you, while the exchange window shows its button."
   end
   return card
 end
@@ -216,7 +216,7 @@ local window = UI.CreateSettingsWindow({
         panel:Section("What your key does", { icon = "Interface\\Icons\\INV_Misc_Key_03" })
         panel:Checkbox{
           key = Opt.USE_INTERACT_KEY, label = "Press the exchange button with my Interact key",
-          tooltip = "Your Interact key presses the exchange window's button for you, one press per step. Never in combat.",
+          tooltip = "Your Interact key presses the exchange window's button for you, one press per pack or waiting step. Never in combat.",
           description = "Depending on the step, it buys the next step or opens the next pack.",
         }
         panel:Checkbox{
@@ -227,8 +227,8 @@ local window = UI.CreateSettingsWindow({
         }
         panel:Section("When it's on, step by step")
         panel:Bullets{ items = {
-          { title = "Buys the next packs", icon = CobysCrestExchange.ICON,
-            lines = { "At Vaskarn, after you confirm the exchange." } },
+          { title = "Buys the next step", icon = CobysCrestExchange.ICON,
+            lines = { "At Vaskarn, when a step waits for your press (after a walk back, for example)." } },
           { title = "Opens the next pack", icon = "Interface\\Icons\\INV_Misc_Bag_08",
             lines = { "One pack per press, with Vaskarn's window open or closed." } },
           { title = "Talks to Vaskarn", icon = "Interface\\Icons\\INV_Misc_GroupNeedMore",

@@ -202,7 +202,7 @@ local function Buying(page, ctx, view)
     { "Purchased", string.format("%s of %s", T.Count(l.purchased), T.Count(o.approvedPacks)) },
     { "Spent", string.format("%s of %s", T.Count(l.spent), T.Count(o.approvedPacks * o.cost)) },
   })
-  local msg = view.state == "WAITING_FOR_PURCHASE" and "Waiting for the merchant..." or ""
+  local msg = view.state == "WAITING_FOR_PURCHASE" and "Waiting for Vaskarn..." or ""
   if view.needsPress then msg = "The game needs a press for each purchase. Press Buy Next Pack to continue." end
   if view.notice then msg = T.Notice(view.notice, view.reason) or msg end
   page.Message:SetText(msg)
@@ -434,6 +434,8 @@ local function Next(page, ctx, view)
   local msg
   if step.kind == "open" then
     msg = "The button below opens the packs you have."
+  elseif view.autoNext then
+    msg = "Buying the next step for you now."
   elseif ctx.obs.inCombat then
     msg = T.StepBlocked("combat")
   elseif not atVendor then

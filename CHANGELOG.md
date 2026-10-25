@@ -4,6 +4,14 @@ All notable changes to Coby's Crest Exchange are documented here. Format follows
 
 ## [Unreleased]
 
+## [1.0.3] - 2026-10-24
+
+### Changed
+
+- **No more crest caps.** The crest caps are gone for the rest of the season, so the window no longer plans around them, and nothing is held back, paused or left unopened for a cap any more. Each tier row keeps its full bar in the tier's color, without the cap meter's fill, the MAX mark or the season totals. It shows your balance under Held, and the crests in your unopened packs under the tier's name ("+20 in 2 packs").
+- **Fewer presses.** Choosing a tier starts at one pack, with the best route already picked, so Review is the next press. Open Packs now opens your first pack with the same press. While Vaskarn's window stays open, a plan's next step buys itself as soon as the last pack of the step before opens, instead of waiting for Buy Step.
+- Smaller wording improvements across the windows.
+
 ## [1.0.2] - 2026-10-13
 
 ### Changed

@@ -32,8 +32,7 @@ PlanView.state = S
 local function Options(ctx)
   local reserves = {}
   for _, tier in ipairs(ctx.season.tiers) do reserves[tier.currencyID] = Store.GetReserve(tier.currencyID) end
-  local Session = CobysCrestExchange.Session
-  return { spend = S.spend, reserves = reserves, unsettled = Session and Session.Unsettled(ctx.obs) or {} }
+  return { spend = S.spend, reserves = reserves }
 end
 
 function PlanView.Current(ctx)
@@ -70,7 +69,7 @@ local function Build(host)
   UI.AddDynamicTooltip(page.Max, function(tip)
     local plan = page.plan
     tip:AddLine("Max: " .. (plan and T.Count(plan.maxCrests) or "?"))
-    if plan and plan.limiter then tip:AddLine("Limited by: " .. T.PlanLimiter(plan, page.season, page.away, page.obs), 1, 1, 1, true) end
+    if plan and plan.limiter then tip:AddLine("Limited by: " .. T.PlanLimiter(plan, page.season, page.away), 1, 1, 1, true) end
   end, { fillable = true })
   page.Round = CreateFrame("Frame", nil, host)
   page.Round:SetPoint("TOPLEFT", 6, -56)
@@ -155,7 +154,7 @@ local function SummaryText(ctx, plan)
     -- Packs open with Vaskarn's window open, so it stays open between purchases;
     -- were that off, each purchase after the first would need him again (Task #236)
     if buys > 1 then
-      lines[#lines + 1] = Seasons.CAPABILITIES.openAtVendor and "Keep Vaskarn's window open for each purchase."
+      lines[#lines + 1] = Seasons.CAPABILITIES.openAtVendor and "Keep Vaskarn's window open: each next step buys itself."
         or "Talk to Vaskarn again before each purchase after the first."
     end
     local over = {}
@@ -165,7 +164,7 @@ local function SummaryText(ctx, plan)
     end
     if #over > 0 then lines[#lines + 1] = "Left over from rounding up to whole packs: " .. table.concat(over, ", ") .. "." end
   elseif plan.status == "too_many" then
-    lines[#lines + 1] = U.WrapColor(U.Colors.CAUTION_ORANGE, "That's more than a plan can make right now: " .. T.PlanLimiter(plan, ctx.season, not (ctx.obs.merchant and ctx.obs.merchant.isExchange), ctx.obs))
+    lines[#lines + 1] = U.WrapColor(U.Colors.CAUTION_ORANGE, "That's more than a plan can make right now: " .. T.PlanLimiter(plan, ctx.season, not (ctx.obs.merchant and ctx.obs.merchant.isExchange)))
   elseif plan.status == "empty" then
     lines[#lines + 1] = string.format("Up to %s now. Type an amount, or press Max.", T.Crests(ctx.season, S.target, plan.maxCrests))
   elseif plan.status == "invalid" then
@@ -181,7 +180,6 @@ function page:Refresh(ctx)
   if not ctx.season or not S.target then return Window.Go("overview") end
   self.season = ctx.season
   self.away = not (ctx.obs.merchant and ctx.obs.merchant.isExchange)
-  self.obs = ctx.obs
   local plan = PlanView.Current(ctx)
   self.plan = plan
   self.Title:SetText("Get " .. T.Currency(ctx.season, S.target) .. " from lower tiers")

@@ -34,6 +34,12 @@
 -- Restore pauses an unfinished order, marks a pending attempt UNCERTAIN, and
 -- completes an exhausted order through the normal plan advancement; a saved
 -- plan without an order comes back as NEXT_STEP; buying never resumes by itself.
+--
+-- A plan approved this session runs on by itself between steps while Vaskarn's
+-- window stays open (Task #484): when a step's last pack is open, its next
+-- buy starts from a timer (the follow-up purchase chunkWithoutPress verified)
+-- and is re-quoted live, refusing on any change. Away from him, in combat, or
+-- for a plan restored after a reload, it waits for the player's press.
 -------------------------------------------------------------------------------
 
 local Session = {}
@@ -53,7 +59,7 @@ local REFUSAL_WINDOW = 1.5   -- seconds after sending in which a UI error counts
 local OPEN_WATCHDOG = 6
 local BUY_REREAD = 1
 local SETTLE_OPEN = 1.5
-local NEXT_CHUNK_DELAY = 0.2
+local NEXT_CHUNK_DELAY = 0.2   -- also the pause before a plan's next step buys by itself
 local NEXT_AUTO_DELAY = 0.3
 
 local ST = {
@@ -61,14 +67,14 @@ local ST = {
   WAITING_FOR_PURCHASE = "WAITING_FOR_PURCHASE", READY_TO_OPEN = "READY_TO_OPEN",
   WAITING_FOR_OPEN = "WAITING_FOR_OPEN", WAITING_FOR_LOOT = "WAITING_FOR_LOOT",
   PAUSED = "PAUSED", COMPLETE = "COMPLETE", UNCERTAIN = "UNCERTAIN",
-  NEXT_STEP = "NEXT_STEP",   -- a plan between steps: a buy step waits for the player's press, an open step starts by itself
+  NEXT_STEP = "NEXT_STEP",   -- a plan between steps: an open step starts by itself, a buy step at Vaskarn in a live plan too, else it waits for the player's press
 }
 
 local function NewState()
   return { state = ST.IDLE, order = nil, ledger = nil, frozenQuote = nil, notice = nil, reason = nil,
     needsPress = false, advisorOnly = false, stopRequested = false, auto = false, lootPending = false,
     openBase = nil, uncertainKind = nil, liveAttempt = nil, refusal = nil, blocked = false, receipt = nil,
-    plan = nil, frozenPlan = nil, timers = {} }
+    plan = nil, frozenPlan = nil, livePlan = nil, autoStarted = false, noAutoStep = false, timers = {} }
 end
 local S = NewState()
 
@@ -79,16 +85,16 @@ local function Log(fmt, ...) CobysCrestExchange.Debug.Log("SESSION", fmt, ...) e
 
 -- The order's two tiers as the game shows them now, for the debug log
 -- (Cobanyte, 2026-10-01: log what each step read, not only the states):
--- "veteran 40 (room 760, 0 in packs), adventurer 10 (room 790, 30 in packs), 3 down-adventurer in bags"
+-- "veteran 40 (0 in packs), adventurer 10 (30 in packs), 3 down-adventurer in bags"
 local function Snapshot(obs, order)
   if not (order and obs and obs.tiers) then return "no reading" end
   local parts = {}
   for _, id in ipairs({ order.sourceCurrencyID or false, order.destCurrencyID or false }) do
     for key, t in pairs(obs.tiers) do
       if id and t.tier and t.tier.currencyID == id then
-        local c, raw = t.currency, t.room and t.room.raw
-        parts[#parts + 1] = string.format("%s %s (room %s, %d in packs)", key, c and c.ok and tostring(c.quantity) or "?",
-          raw == math.huge and "no cap" or tostring(raw), t.packedCrests or 0)
+        local c = t.currency
+        parts[#parts + 1] = string.format("%s %s (%d in packs)", key, c and c.ok and tostring(c.quantity) or "?",
+          t.packedCrests or 0)
       end
     end
   end
@@ -137,6 +143,7 @@ function Session.View()
     needsPress = S.needsPress, advisorOnly = S.advisorOnly, auto = S.auto, stopRequested = S.stopRequested,
     receipt = S.receipt, uncertainKind = S.uncertainKind,
     plan = S.plan, frozenPlan = S.frozenPlan,
+    autoNext = S.timers.next ~= nil,   -- a plan's next step about to buy by itself
   }
   if S.order then
     local bagCount = obs.packs and obs.packs[S.order.key] or 0
@@ -182,30 +189,6 @@ local function Fresh()
 end
 
 -------------------------------------------------------------------------------
--- Unsettled crests: bought or opened but not yet visible anywhere
--------------------------------------------------------------------------------
-function Session.Unsettled(obs)
-  local result = {}
-  local order = S.order
-  if not order or not obs or not obs.season then return result end
-  local product = Seasons.ProductByKey(obs.season, order.key)
-  if not product then return result end
-  local packsNow = obs.packs and obs.packs[order.key] or 0
-  local attempt = S.ledger and S.ledger.attempt
-  if attempt then
-    local arrived = packsNow - attempt.base.packs
-    result[product.to] = (result[product.to] or 0) + math.max(0, attempt.packs - arrived) * order.yield
-  end
-  if S.openBase and (S.state == ST.WAITING_FOR_OPEN or S.state == ST.WAITING_FOR_LOOT) then
-    local dst = obs.tiers and obs.tiers[product.to]
-    local destNow = dst and dst.currency.ok and dst.currency.quantity or S.openBase.dest
-    local consumed = math.max(0, S.openBase.packs - packsNow) * order.yield
-    result[product.to] = (result[product.to] or 0) + math.max(0, consumed - (destNow - S.openBase.dest))
-  end
-  return result
-end
-
--------------------------------------------------------------------------------
 -- Endings
 -------------------------------------------------------------------------------
 local function StopAuto()
@@ -214,6 +197,21 @@ local function StopAuto()
 end
 
 local StartPlanStep   -- defined with the other plan functions below
+
+-- A plan approved this session goes on to its next buy step by itself while
+-- Vaskarn's window is open and the player is out of combat, as long as a
+-- purchase with no press behind it is allowed (chunkWithoutPress, and the game
+-- hasn't asked for presses); StartPlanStep re-quotes it live and refuses on
+-- any change from the approved terms
+local function AutoNextStep(plan)
+  if S.livePlan ~= plan or S.noAutoStep or S.needsPress or S.advisorOnly or not Seasons.CAPABILITIES.chunkWithoutPress then return end
+  local obs = Observer.Current()
+  if obs.inCombat or not (obs.merchant and obs.merchant.isExchange) then return end
+  local index = plan.index
+  StartTimer("next", NEXT_CHUNK_DELAY, function()
+    if S.state == ST.NEXT_STEP and S.plan == plan and plan.index == index and not S.order then StartPlanStep(true) end
+  end)
+end
 
 -- A plan's running totals (saved with it): crests spent and received per
 -- tier, and packs left unopened, across every step that has ended
@@ -240,14 +238,16 @@ local function Complete(outcome)
     Store.ClearOrder(plan and outcome == "done" and "step" or outcome)
   end
   S.order, S.ledger, S.frozenQuote = nil, nil, nil
-  -- A plan with steps left waits for the press that buys the next one
+  -- A plan with steps left goes on to the next one: an open step at once, a
+  -- buy step by itself at Vaskarn in a live plan (AutoNextStep), else at the
+  -- player's press
   if plan and outcome == "done" and plan.index < #plan.steps then
     plan.index = plan.index + 1
     Enter(ST.NEXT_STEP)
     -- Opening packs you have needs no vendor and buys nothing: it starts at
     -- once, from NEXT_STEP, the state the next_step press starts from
     if plan.steps[plan.index].kind == "open" then return StartPlanStep() end
-    return
+    return AutoNextStep(plan)
   end
   if plan then
     S.plan = nil
@@ -415,7 +415,11 @@ function Session._OnBuyWatchdog()
   if result == "none" and (S.refusal or S.blocked) then
     Ledger.ResolveNotBought(S.ledger)
     if S.blocked then
-      if S.ledger.purchased == 0 then S.advisorOnly = true else S.needsPress = true end
+      -- A step that bought by itself (no press behind it) asks for a press
+      -- next time, rather than giving up buying from this window
+      if S.ledger.purchased == 0 and not S.autoStarted then S.advisorOnly = true else S.needsPress = true end
+      -- and no later step of this session's plans buys by itself again
+      if S.autoStarted then S.noAutoStep = true end
     end
     local reason = S.blocked and "blocked" or "refused"
     local message = S.refusal
@@ -452,7 +456,7 @@ Step = function()
   if S.state ~= ST.BUYING or not S.order or S.scene == "shown" then return end
   if S.stopRequested then return Pause("stopped") end
   local obs = Fresh()
-  local chunk, why = Buyer.NextChunk(S.order, S.ledger, obs, Session.Unsettled(obs))
+  local chunk, why = Buyer.NextChunk(S.order, S.ledger, obs)
   if not chunk then
     if why == "done" then return ToOpening() end
     Log("Not buying more of %s: %s; %d of %d bought: %s", S.order.key, tostring(why), S.ledger.purchased or 0,
@@ -535,7 +539,7 @@ local function Approve(fingerprint, autoOpen)
     S.ledger = Ledger.New(S.order)
   end
   S.frozenQuote = nil
-  S.needsPress, S.stopRequested = false, false
+  S.needsPress, S.stopRequested, S.autoStarted = false, false, false
   Log("Approved %s: %d packs for %d (%d a pack, keep at least %d, limited by %s): %s", S.order.key, S.order.approvedPacks,
     q.spend, S.order.cost or 0, S.order.reserve or 0, tostring(q.limiter), Snapshot(obs, S.order))
   Enter(ST.BUYING)
@@ -555,7 +559,8 @@ end
 
 -- Run the current step of the plan: open the packs you have, or buy (a
 -- fresh quote for exactly its packs)
-StartPlanStep = function()
+-- auto: started by AutoNextStep's timer, not by the player's press
+StartPlanStep = function(auto)
   local plan = S.plan
   local step = plan and plan.steps[plan.index]
   if not step then return end
@@ -570,7 +575,8 @@ StartPlanStep = function()
       if plan.index < #plan.steps then
         plan.index = plan.index + 1
         if plan.steps[plan.index].kind == "open" then return StartPlanStep() end
-        return Enter(ST.NEXT_STEP)
+        Enter(ST.NEXT_STEP)
+        return AutoNextStep(plan)
       end
       S.plan = nil
       Store.ClearPlan()
@@ -587,7 +593,7 @@ StartPlanStep = function()
   if obs.inCombat then return Enter(ST.NEXT_STEP, nil, "combat") end
   if not (obs.merchant and obs.merchant.isExchange) then return Enter(ST.NEXT_STEP, nil, "merchant_closed") end
   local q = CobysCrestExchange.Quote.Build(obs, { productKey = step.key, crests = step.packs * step.yield },
-    { reserve = StepReserve(step), unsettled = Session.Unsettled(obs) })
+    { reserve = StepReserve(step) })
   if q.status ~= "ok" or q.planning then
     return Enter(ST.NEXT_STEP, nil, q.limiter or q.status)
   end
@@ -602,8 +608,8 @@ StartPlanStep = function()
     npcID = obs.merchant.npcID, destCurrencyID = DestCurrency(obs, q.product), autoOpen = plan.autoOpen })
   S.order.planStep = plan.index
   S.ledger = Ledger.New(S.order)
-  S.needsPress, S.stopRequested = false, false
-  Log("Plan step %d of %d: %s x%d", plan.index, #plan.steps, step.key, step.packs)
+  S.needsPress, S.stopRequested, S.autoStarted = false, false, auto == true
+  Log("Plan step %d of %d: %s x%d%s", plan.index, #plan.steps, step.key, step.packs, auto and " (by itself)" or "")
   Enter(ST.BUYING)
   Step()
 end
@@ -632,7 +638,7 @@ end
 ApprovePlan = function(fingerprint, autoOpen)
   local frozen = S.frozenPlan
   local obs = Fresh()
-  local opts = { spend = frozen.opts.spend, reserves = frozen.opts.reserves, unsettled = Session.Unsettled(obs) }
+  local opts = { spend = frozen.opts.spend, reserves = frozen.opts.reserves }
   local again = CobysCrestExchange.Plan.Build(obs, frozen.target, frozen.crests, opts)
   S.frozenPlan = nil
   if fingerprint ~= frozen.fingerprint or again.fingerprint ~= frozen.fingerprint then
@@ -650,6 +656,8 @@ ApprovePlan = function(fingerprint, autoOpen)
   end
   S.plan = { target = frozen.target, crests = frozen.crests, steps = steps, index = 1, keep = keep,
     autoOpen = autoOpen == true and Seasons.CAPABILITIES.autoOpenAfterClose }
+  -- Never saved: a plan restored after a reload waits for the press again
+  S.livePlan = S.plan
   Log("Plan approved: %d more %s in %d steps", frozen.crests, frozen.target, #steps)
   for i, st in ipairs(steps) do
     Log("  step %d: %s %s x%d (%s)", i, st.kind or "trade", tostring(st.key), st.packs or 0,
@@ -742,6 +750,8 @@ local COMMANDS = {
     if S.state == ST.BUYING then return Pause("stopped") end
     if S.state == ST.WAITING_FOR_PURCHASE then S.stopRequested = true; return Enter(S.state, "stopping") end
     if S.auto then StopAuto(); return Enter(S.state, "auto_stopped") end
+    -- A plan's next step about to buy by itself waits for the press instead
+    if S.timers.next then CancelTimer("next"); return Enter(S.state, nil, "stopped") end
   end,
   continue = function() if S.state == ST.BUYING and S.needsPress then Step() end end,
   leave_rest = function() if S.state == ST.READY_TO_OPEN or S.state == ST.PAUSED then Complete("left") end end,
@@ -959,7 +969,8 @@ end
 --   buy    NEXT_STEP at Vaskarn: the press buys the plan's next step ("Buy
 --          Step N of M"); an open step reads "Start Step N of M" anywhere
 --   talk   NEXT_STEP away from Vaskarn: nothing to press; the label says why
---   wait   buying or opening is under way
+--   wait   buying or opening is under way, or a plan's next step is about
+--          to buy by itself (AutoNextStep)
 -- nil for every other state (the page shows its own buttons there)
 RawNextAction = function()
   local obs = Observer.Current()
@@ -980,6 +991,8 @@ RawNextAction = function()
   end
   local plan = S.plan
   if st == ST.NEXT_STEP and plan and plan.steps[plan.index] then
+    -- The next step is about to buy by itself (AutoNextStep)
+    if S.timers.next then return { mode = "wait", label = "Buying...", enabled = false } end
     if plan.steps[plan.index].kind == "open" then
       return { mode = "buy", label = string.format("Start Step %d of %d", plan.index, #plan.steps), enabled = not obs.inCombat }
     end

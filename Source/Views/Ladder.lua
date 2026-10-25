@@ -2,7 +2,8 @@
 -- CobysCrestExchange Views.Ladder: the crest ladder, drawn as a graph
 --
 -- Five tiles stacked like the ladder itself (Myth on top), each with its
--- crest's icon, name, a big number and a small line under it, joined by the
+-- crest's icon, name, a big number and a small line under it (a tall tile also
+-- sits on a whole bar in its tier's color), joined by the
 -- trades between them. A link can show what a trade does ("6 packs: 180
 -- Champion to 60 Hero") and its state: idle, locked, pending, current (dots
 -- flow up along it), or done (a check). A tile can glow (the tier you're
@@ -16,11 +17,8 @@
 --     onClick = function(tierKey) end, onSpend = function(tierKey, on) end })
 --   ladder:Render({
 --     season = season,
---     nodes = { [tierKey] = { value = "120", valueColor = {r,g,b}, sub = "Room 45", icon = fileID,
---                             glow = bool, dim = bool, spend = nil|true|false,
---                             meter = nil|{ frac, packed, full, used, limit, label, uncapped } (a cap meter behind
---                             the text; a full one also gets a still check and MAX in the status column,
---                             Task #269) } },
+--     nodes = { [tierKey] = { value = "120", valueColor = {r,g,b}, sub = "+20 in 2 packs", icon = fileID,
+--                             glow = bool, dim = bool, spend = nil|true|false } },
 --     links = { [upperTierKey] = { state = "idle"|"locked"|"pending"|"current"|"done", label = "...",
 --                                  down = true for a trade down (the arrow and dots point down),
 --                                  tooltip = function(tip), onClick = function() } },
@@ -47,38 +45,17 @@ local RGB = CobySuite_CobysCrestExchange.Utilities.HexToRGB
 -------------------------------------------------------------------------------
 -- Building
 -------------------------------------------------------------------------------
-local METER_INSET = 3   -- inside the CONTENT backdrop's edge
--- The cap meter's fills (Task #269): a part-filled bar, the unopened packs' band
--- after it, and a full cap's whole bar
-local METER_ALPHA, PACKS_ALPHA, FULL_ALPHA = 0.16, 0.08, 0.22
--- A tall tile's columns, from its right edge: the count and its "Held" caption,
--- then the status (check and MAX) in a region reserved on every tile so it never
--- moves with the count's width
-local NAME_X, NAME_TOP, DETAIL_TOP, STATUS_FROM_RIGHT = 44, -6, -23, -80
-local COUNT_W, STATUS_W = 64, 48
+-- A tall tile's columns: the name and the detail line from the left, the
+-- count and its "Held" caption at the right edge
+local NAME_X, NAME_TOP, DETAIL_TOP = 44, -6, -23
+local COUNT_W = 64
 -- A compact tile: from its right edge, where the detail line must stop (Task #296)
 local SPEND_CLEAR, VALUE_CLEAR = -176, -84
-local TALL_NAME_RIGHT, TALL_DETAIL_RIGHT = -136, -84
-local SAGE = U.Colors.SAGE_GREEN
+local TALL_NAME_RIGHT, TALL_DETAIL_RIGHT = -84, -84
 local SHADOW = { 0, 0, 0, 0.85 }
-
--- The meter's widths from the tile's width now (the floating window resizes);
--- a width of 0 can't be set, so an empty part hides. A full cap fills the whole
--- bar and has no packs band
-local function SizeMeter(node)
-  local m = node.meter
-  local width = (node:GetWidth() or 0) - 2 * METER_INSET
-  if not m or width <= 0 then
-    node.Meter:Hide()
-    node.MeterPacks:Hide()
-    return
-  end
-  local fill, packs = width * (m.full and 1 or m.frac), m.full and 0 or width * m.packed
-  node.Meter:SetWidth(math.max(0.01, fill))
-  node.Meter:SetShown(fill >= 1)
-  node.MeterPacks:SetWidth(math.max(0.01, packs))
-  node.MeterPacks:SetShown(packs >= 1)
-end
+-- A tall tile's bar: the whole tile in its tier's color, always full (the cap
+-- meter's full strength, kept for the look when the caps went, Task #297)
+local BAR_INSET, BAR_ALPHA = 3, 0.22
 
 local function Shadowed(text)
   text:SetShadowColor(SHADOW[1], SHADOW[2], SHADOW[3], SHADOW[4])
@@ -92,8 +69,7 @@ local function OneLine(text, justify)
 end
 
 -- A tall tile's layout (the overview, 40 high): name over the detail line on the
--- left, the held count over its caption on the right, and the status region
--- between them
+-- left, the held count over its caption on the right
 local function BuildTallLayout(node)
   node.Name:SetPoint("TOPLEFT", node, "TOPLEFT", NAME_X, NAME_TOP)
   node.Name:SetPoint("TOPRIGHT", node, "TOPRIGHT", TALL_NAME_RIGHT, NAME_TOP)
@@ -108,31 +84,14 @@ local function BuildTallLayout(node)
   node.Held:SetSize(COUNT_W, 12)
   node.Held:SetText(Views.Text.HELD_CAPTION)
   node.Held:SetTextColor(U.Colors.LABEL_GRAY[1], U.Colors.LABEL_GRAY[2], U.Colors.LABEL_GRAY[3])
-  node.Status = CreateFrame("Frame", nil, node)
-  node.Status:SetSize(STATUS_W, 14)
-  node.Status:SetPoint("RIGHT", node, "RIGHT", STATUS_FROM_RIGHT, 0)
-  node.Check = node:CreateTexture(nil, "ARTWORK")
-  node.Check:SetAtlas("checkmark-minimal", false)
-  node.Check:SetSize(14, 14)
-  node.Check:SetPoint("LEFT", node.Status, "LEFT", 0, 0)
-  node.Check:SetDesaturated(true)
-  node.Check:SetVertexColor(SAGE[1], SAGE[2], SAGE[3], 1)
-  node.Check:Hide()
-  node.MaxText = node:CreateFontString(nil, "OVERLAY", U.Fonts.BODY)
-  -- Height only: a fixed width cut the word to "M..." in game (Task #269); with
-  -- one anchor the string sizes to its text, which fits the status region
-  node.MaxText:SetHeight(14)
-  node.MaxText:SetPoint("LEFT", node.Check, "RIGHT", 4, 0)
-  node.MaxText:SetJustifyV("MIDDLE")
-  node.MaxText:SetText(Views.Text.MAX_BADGE)
-  node.MaxText:SetTextColor(SAGE[1], SAGE[2], SAGE[3], 1)
-  node.MaxText:Hide()
-  for _, text in ipairs({ node.Name, node.Sub, node.Value, node.Held, node.MaxText }) do Shadowed(text) end
+  node.Bar = node:CreateTexture(nil, "BACKGROUND", nil, 2)
+  node.Bar:SetPoint("TOPLEFT", BAR_INSET, -BAR_INSET)
+  node.Bar:SetPoint("BOTTOMRIGHT", -BAR_INSET, BAR_INSET)
+  for _, text in ipairs({ node.Name, node.Sub, node.Value, node.Held }) do Shadowed(text) end
   OneLine(node.Name, "LEFT")
   OneLine(node.Sub, "LEFT")
   OneLine(node.Value, "RIGHT")
   OneLine(node.Held, "RIGHT")
-  OneLine(node.MaxText, "LEFT")
 end
 
 local function BuildNode(ladder, parent, opts)
@@ -165,17 +124,6 @@ local function BuildNode(ladder, parent, opts)
     node.Value:SetPoint("RIGHT", -10, 0)
     node.Value:SetJustifyH("RIGHT")
   end
-  -- A cap meter behind the tile's text (the overview, Task #247): the cap
-  -- used in the tier's color, then a fainter band for unopened crests
-  node.Meter = node:CreateTexture(nil, "BACKGROUND", nil, 2)
-  node.Meter:SetPoint("TOPLEFT", METER_INSET, -METER_INSET)
-  node.Meter:SetPoint("BOTTOMLEFT", METER_INSET, METER_INSET)
-  node.Meter:Hide()
-  node.MeterPacks = node:CreateTexture(nil, "BACKGROUND", nil, 2)
-  node.MeterPacks:SetPoint("TOPLEFT", node.Meter, "TOPRIGHT", 0, 0)
-  node.MeterPacks:SetPoint("BOTTOMLEFT", node.Meter, "BOTTOMRIGHT", 0, 0)
-  node.MeterPacks:Hide()
-  node:HookScript("OnSizeChanged", function(self) SizeMeter(self) end)
   -- A soft pulse behind the tile for the tier you're after
   node.Glow = node:CreateTexture(nil, "BACKGROUND", nil, 1)
   node.Glow:SetPoint("TOPLEFT", 3, -3)
@@ -298,12 +246,9 @@ local function DrawNode(node, season, tier, data)
   local r, g, b = RGB(hex)
   node.Icon:SetTexture(data.icon or FALLBACK_ICON)
   node.Icon:SetDesaturated(data.dim == true)
-  local m = data.meter
-  node.meter = m
-  -- A cap reached is the meter's say (full), never a guess from the bar
-  local capped = m ~= nil and m.full == true
   node.Name:SetText(U.WrapColor(hex, tier.label))
-  node.Sub:SetText(m and Views.Text.MeterLine(m) or data.sub or "")
+  if node.Bar then node.Bar:SetColorTexture(r, g, b, BAR_ALPHA) end
+  node.Sub:SetText(data.sub or "")
   if not node.tall then
     -- The detail line ends before the Spend control (its box, its label) or, with
     -- none, before the count, so it never draws over either
@@ -313,15 +258,6 @@ local function DrawNode(node, season, tier, data)
   local vc = data.valueColor
   if vc then node.Value:SetTextColor(vc[1], vc[2], vc[3]) else node.Value:SetTextColor(WHITE[1], WHITE[2], WHITE[3]) end
   node:SetAlpha(data.dim and 0.55 or 1)
-  if m then
-    node.Meter:SetColorTexture(r, g, b, capped and FULL_ALPHA or METER_ALPHA)
-    node.MeterPacks:SetColorTexture(r, g, b, PACKS_ALPHA)
-  end
-  SizeMeter(node)
-  if node.Check then
-    node.Check:SetShown(capped)
-    node.MaxText:SetShown(capped)
-  end
   local border = node.border
   if data.glow then
     node:SetBackdropBorderColor(r, g, b, 1)

@@ -4,14 +4,16 @@
   <img src="https://raw.githubusercontent.com/HackyThings/CobySuite-CrestExchange/main/.publish-meta/icon/cobys-crest-exchange-224.jpg" width="160" alt="Coby's Crest Exchange">
 </p>
 
-A better crest exchange at Vaskarn in Silvermoon (WoW Midnight 12.1). Choose how many crests you want, see what each way of getting them costs, and let one button run the buying and opening.
+A better crest exchange at Vaskarn in Silvermoon (WoW Midnight 12.1.5). Choose how many crests you want, see what each way of getting them costs, and let one button run the buying and opening.
 
 ## Features
 
 - Every way of getting your crests, priced for the amount you choose.
 - Plans across your lower tiers, with the crest packs already in your bags counted, Warbound reward packs of Mistcrests included.
-- Packs you already hold open from the first page, wherever you are; a plan that starts by opening them can be started anywhere.
-- Your balance and a cap meter per tier: how full each cap is, the crests waiting in unopened packs, and a MAX mark at a cap. When the game lifts a cap, the tier keeps its color and shows what you earned this season over an infinity sign.
+- Packs you already hold open from the first page, wherever you are, and the same press opens the first one. A plan that starts by opening them can be started anywhere.
+- Few presses: a tier you pick starts at one pack with the best route chosen, and while Vaskarn's window stays open each step of a plan buys itself.
+- No crest caps to plan around: the crests have no cap for the rest of the season, so nothing is held back for one.
+- Your balance per tier, on a bar in the tier's color, and the crests in your unopened packs.
 - A reserve per tier that Max and every exchange leave alone.
 - Locked trades explained, down to the gear slot.
 - Your Interact key can run the whole exchange.
@@ -19,10 +21,10 @@ A better crest exchange at Vaskarn in Silvermoon (WoW Midnight 12.1). Choose how
 
 ## Quick start
 
-1. Talk to Vaskarn and click the tier you want more of.
-2. Type an amount, or press Max, then pick a route.
+1. Talk to Vaskarn and click the tier you want more of. It starts at one pack.
+2. Change the amount if you want more (type it, or use + and Max); a route is picked for you.
 3. Press Review, check the cost, then Confirm.
-4. Press the exchange button: it opens each pack, with Vaskarn's window open or closed. When a plan needs him again, talk to him and keep going.
+4. Press Open Next Pack: it opens each pack, with Vaskarn's window open or closed. While his window stays open, a plan's next step buys itself; if you walked away, talk to him and keep going.
 
 Stop, combat, or closing Vaskarn's window pauses the buying; nothing more is bought until you confirm again.
 

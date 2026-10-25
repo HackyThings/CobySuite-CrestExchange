@@ -3,7 +3,7 @@
 --
 -- Ships with the addon: a player can copy it into a bug report, and the
 -- first visit to Vaskarn settles the season table's unknowns from it (every
--- merchant slot with its costs, the currencies and their cap fields, packs in
+-- merchant slot with its costs, the currency balances, packs in
 -- the bags, achievements, the Practicum quest, watermarks, the session). For
 -- each crest-priced offer the season table does not recognize, it prints a
 -- ready product line.
@@ -93,10 +93,8 @@ local function CurrencySection(lines, season)
   Section(lines, "Currencies")
   for _, tier in ipairs(season.tiers) do
     local c = Currency.Read(tier.currencyID)
-    local room = Currency.Room(c)
-    lines[#lines + 1] = string.format("%s %d %q: ok %s | qty %s | max %s | useTotalEarned %s | totalEarned %s | perWeek %s | maxWeekly %s | earnedWeek %s | room %s (%s)",
-      tier.label, tier.currencyID, tostring(c.name or "?"), V(c.ok), V(c.quantity), V(c.maxQuantity), V(c.useTotalEarned),
-      V(c.totalEarned), V(c.canEarnPerWeek), V(c.maxWeekly), V(c.earnedThisWeek), V(room.raw), room.kind)
+    lines[#lines + 1] = string.format("%s %d %q: ok %s | qty %s", tier.label, tier.currencyID, tostring(c.name or "?"),
+      V(c.ok), V(c.quantity))
   end
 end
 

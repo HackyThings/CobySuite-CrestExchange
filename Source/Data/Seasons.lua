@@ -5,7 +5,7 @@
 -- which currencies make up the crest ladder and in what order, which packs
 -- the exchange vendor sells and what each one holds, which achievements and
 -- quest unlock the trades, and the verified-behavior flags. Prices, per
--- purchase limits, balances and caps are always read live, never stored here.
+-- purchase limits and balances are always read live, never stored here.
 --
 -- The verification fields and the notes below record what the Vaskarn dump
 -- confirmed: the season and the packs are marked verified; Adventurer of the
@@ -26,11 +26,6 @@
 --                      the player's own /use opens a pack with the window open
 --   autoOpenAfterClose packs open from plain code after the vendor closes
 --                      ("Open one pack from a timer, no press")
---   capRuleVerified    how packs meet the destination cap is known (the two
---                      "Currency and cap fields" reads, before and after); it
---                      only changes the wording from "may not open" to "won't
---                      open": a pack is always bought only when its whole
---                      yield fits
 -------------------------------------------------------------------------------
 
 local Seasons = {}
@@ -41,7 +36,6 @@ Seasons.CAPABILITIES = {
   chunkWithoutPress  = true,
   openAtVendor       = true,
   autoOpenAfterClose = false,
-  capRuleVerified    = false,
 }
 
 -- Tier keys in ladder order, lowest first
@@ -53,10 +47,9 @@ Seasons.LIST = {
     label = "Mistcrests",
     interface = { min = 120100, max = 129999 },
     -- Verified from /ce dump at Vaskarn, 2026-09-30 (client 12.1.0.69933): the
-    -- NPC, all five currencies (season caps of 800 for Adventurer to
-    -- Champion and 700 for Hero and Myth, counted on total earned, no weekly
-    -- cap), all eight packs (up to 50 per purchase), and three of the four
-    -- unlock achievements
+    -- NPC, all five currencies, all eight packs (up to 50 per purchase), and
+    -- three of the four unlock achievements. The crests have no cap since the
+    -- week of 2026-10-20, for the rest of the season (Task #297)
     verification = "verified",
     vendorNPCs = { [239676] = "Vaskarn" },
     tiers = {
@@ -68,8 +61,6 @@ Seasons.LIST = {
     },
     -- kind "up" trades three of a tier for one of the next (30 for a pack of
     -- 10); "down" trades one for one into the tier below (10 for a pack of 10).
-    -- countsTowardEarningLimit and requiresOpeningHeadroom stay true (the
-    -- conservative policy).
     products = {
       -- Verified at Vaskarn 2026-09-30 (the first in-game visit): each 30 of its
       -- source crest for a pack of 10, NPC 239676, source currencies 3442 to 3445
@@ -110,8 +101,6 @@ Seasons.LIST = {
 -- Fill the defaults every product shares, once, at load
 for _, season in ipairs(Seasons.LIST) do
   for _, product in ipairs(season.products) do
-    if product.countsTowardEarningLimit == nil then product.countsTowardEarningLimit = true end
-    if product.requiresOpeningHeadroom == nil then product.requiresOpeningHeadroom = true end
     product.verification = product.verification or "candidate"
   end
 end

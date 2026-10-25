@@ -36,6 +36,13 @@
 -- Were the capability off, opening would need the window closed (the Close
 -- mode) and the player would talk to Vaskarn again before the next Buy. In
 -- combat the template itself refuses to act.
+--
+-- Open Packs (the overview's banner and the Get page's packs line; Task #484)
+-- are starter buttons of the same kind: one press starts opening the packs
+-- you have (open_existing) and opens the first at once, through the same
+-- item use and the same Session.MayOpen gate; the one button opens the rest.
+-- Session settles open_existing synchronously and the window repaints a
+-- frame later, so the starter stays shown through its own click.
 -------------------------------------------------------------------------------
 
 local Views = CobysCrestExchange.Views
@@ -48,6 +55,33 @@ local E = CobysCrestExchange.Events
 local function Arm(button, itemID)
   button:SetAttribute("type", "item")
   if itemID then button:SetAttribute("item", "item:" .. itemID) end
+end
+
+-- An item use about to run: aimed at the session's pack when Session.MayOpen
+-- agrees (and OpenAttempted sent), else blanked for this click. expect: the
+-- only pack this press may open (a starter's; false: none), or nil for the
+-- session's own
+local function ArmOpen(button, expect)
+  local Session = CobysCrestExchange.Session
+  local ok, why = Session.MayOpen()
+  local itemID = Session.OpenItemID()
+  if not ok or not itemID or (expect ~= nil and itemID ~= expect) then
+    button:SetAttribute("type", "")
+    button.blanked = true
+    button.lastRefusal = why
+    if Views.Window then Views.Window.Refresh() end
+    return
+  end
+  button:SetAttribute("item", "item:" .. itemID)
+  button.lastRefusal = nil
+  CobysCrestExchange.EventBus:Fire(E.OpenAttempted, itemID)
+end
+
+local function Rearm(button)
+  if button.blanked then
+    button.blanked = false
+    Arm(button, nil)
+  end
 end
 
 function SecureOpen.Create(parent, point)
@@ -83,27 +117,34 @@ function SecureOpen.Create(parent, point)
       if Views.Window then Views.Window.Refresh() end
       return
     end
-    local ok, why = Session.MayOpen()
-    local itemID = Session.OpenItemID()
-    if not ok or not itemID then
-      self:SetAttribute("type", "")
-      self.blanked = true
-      self.lastRefusal = why
-      if Views.Window then Views.Window.Refresh() end
-      return
-    end
-    self:SetAttribute("item", "item:" .. itemID)
-    self.lastRefusal = nil
-    CobysCrestExchange.EventBus:Fire(E.OpenAttempted, itemID)
+    ArmOpen(self)
   end)
-  button:SetScript("PostClick", function(self)
-    if self.blanked then
-      self.blanked = false
-      Arm(self, nil)
-    end
-  end)
+  button:SetScript("PostClick", Rearm)
   SecureOpen.button = button
   if Views.InteractKey then Views.InteractKey.Watch(button) end
+  return button
+end
+
+-- An Open Packs button: opts = { text, size, point, productKey = function()
+-- returns the kind of pack to open, or nil }. Its press starts opening that
+-- kind and opens the first pack (Task #484)
+function SecureOpen.CreateStarter(parent, opts)
+  local button = UI.CreateButton(parent, { text = opts.text, size = opts.size, point = opts.point,
+    template = "UIPanelButtonTemplate, InsecureActionButtonTemplate" })
+  UI.ConfigureSecureClicker(button, { blockModified = true })
+  Arm(button, nil)
+  button:SetScript("PreClick", function(self)
+    local Session = CobysCrestExchange.Session
+    local key = opts.productKey()
+    local season = CobysCrestExchange.Observer.Season()
+    local product = key and season and CobysCrestExchange.Seasons.ProductByKey(season, key)
+    if product and not Session.SceneLocked() and not InCombatLockdown() then
+      CobysCrestExchange.EventBus:Fire(E.SessionCommand, "open_existing", key)
+    end
+    -- Only the pack this button names: never another exchange's
+    ArmOpen(self, product and product.itemID or false)
+  end)
+  button:SetScript("PostClick", Rearm)
   return button
 end
 

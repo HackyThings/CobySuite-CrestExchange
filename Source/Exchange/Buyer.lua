@@ -5,9 +5,8 @@
 -- same exchange vendor, the offer found again by item ID with an unchanged
 -- signature and price, then sizes the chunk as the smallest of the order's
 -- remaining allowance, the merchant's per-purchase limit, the balance after
--- the reserve, uncommitted room (whole packs only), bag space and stock. A
--- larger Max than at approval can never raise a chunk above the remaining
--- allowance.
+-- the reserve, bag space and stock (the crests have no cap). A larger Max
+-- than at approval can never raise a chunk above the remaining allowance.
 --
 -- Classify reads what happened from bag and currency deltas against the
 -- baseline Session saved before sending: complete (exactly the packs and the
@@ -21,18 +20,17 @@ CobysCrestExchange.Buyer = Buyer
 
 local Seams = CobysCrestExchange.Seams
 local Merchant = CobysCrestExchange.Merchant
-local Currency = CobysCrestExchange.Currency
 local Ledger = CobysCrestExchange.Ledger
 local INF = math.huge
 
 local function Balance(obs, currencyID)
   for _, t in pairs(obs.tiers or {}) do
-    if t.tier.currencyID == currencyID then return t.currency.ok and t.currency.quantity or nil, t end
+    if t.tier.currencyID == currencyID then return t.currency.ok and t.currency.quantity or nil end
   end
 end
 
 -- { index, qty, base } or nil, reason
-function Buyer.NextChunk(order, ledger, obs, unsettled)
+function Buyer.NextChunk(order, ledger, obs)
   if obs.inCombat then return nil, "combat" end
   local m = obs.merchant
   if not (m and m.open and m.isExchange) then return nil, "merchant_closed" end
@@ -46,17 +44,12 @@ function Buyer.NextChunk(order, ledger, obs, unsettled)
   if cost ~= order.cost then return nil, "offer_changed" end
 
   local held = Balance(obs, order.sourceCurrencyID)
-  local _, dstTier = Balance(obs, order.destCurrencyID)
-  if not held or not dstTier then return nil, "unknown_balance" end
+  if not held then return nil, "unknown_balance" end
   local byBalance = math.floor(math.max(0, held - (order.reserve or 0)) / cost)
-  local uncommitted = Currency.Uncommitted(dstTier.room, dstTier.packedCrests, unsettled and unsettled[dstTier.tier.key] or 0)
-  if uncommitted == nil then return nil, "unknown_room" end
-  local byRoom = uncommitted == INF and INF or math.floor(uncommitted / order.yield)
   local space = obs.packSpace and obs.packSpace[order.key] or INF
   local stock = (slot.numAvailable and slot.numAvailable >= 0) and slot.numAvailable or INF
-  local qty = math.min(remaining, math.max(1, slot.maxStack or 1), byBalance, byRoom, space, stock)
+  local qty = math.min(remaining, math.max(1, slot.maxStack or 1), byBalance, space, stock)
   if qty < 1 then
-    if byRoom < 1 then return nil, "capped" end
     if byBalance < 1 then return nil, "balance" end
     if space < 1 then return nil, "bags" end
     return nil, "stock"

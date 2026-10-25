@@ -2,13 +2,12 @@
 -- CobysCrestExchange Views.Overview: "Which crests do you need?"
 --
 -- The crest ladder as tiles (Views.Ladder), Myth on top: each tier's icon,
--- balance, and its cap as a meter filling the tile in the tier's color (a
--- fainter band for crests in unopened packs, a check and MAX when no room is
--- left), with the trade up into it between each pair (quiet when open, its
--- reason in red when locked).
+-- balance and the crests waiting in its unopened packs, with the trade up
+-- into it between each pair (quiet when open, its reason in red when locked).
+-- The crests have no cap (Task #297), so a tile shows no meter.
 -- Clicking a tile means "get more of this tier" and opens the source
--- choice; its tooltip names the cap that binds. Unopened packs get a banner
--- with an Open Packs button, so the player opens those before buying more.
+-- choice. Unopened packs get a banner whose Open Packs button opens the
+-- first one at once (Task #484), so the player opens those before buying more.
 -------------------------------------------------------------------------------
 
 local Views = CobysCrestExchange.Views
@@ -18,8 +17,6 @@ local UI = CobySuite_CobysCrestExchange.UI
 local U = CobySuite_CobysCrestExchange.Utilities
 local GOLD = U.Colors.STATUS_GOLD
 local GRAY_R, GRAY_G, GRAY_B = unpack(U.Colors.LIGHT_GRAY)   -- the tooltips' labels and notes
-local DIM_R, DIM_G, DIM_B = unpack(U.Colors.LABEL_GRAY)     -- a tooltip's quieter note
-local Currency = CobysCrestExchange.Currency
 local Eligibility = CobysCrestExchange.Eligibility
 local E = CobysCrestExchange.Events
 local Store = CobysCrestExchange.Store
@@ -39,52 +36,8 @@ local function TileTooltip(tip, tierKey)
   if not t then return end
   tip:AddLine(T.Currency(ctx.season, tierKey))
   tip:AddDoubleLine("Balance", T.Count(t.currency.ok and t.currency.quantity or nil), GRAY_R, GRAY_G, GRAY_B, 1, 1, 1)
-  local room = t.room
-  if room.kind == "none" then
-    -- Task #297: a lifted season cap reads as the earned total over the infinity sign
-    if not T.NoSeasonCapLines(t, function(label, value) tip:AddDoubleLine(label, value, GRAY_R, GRAY_G, GRAY_B, 1, 1, 1) end,
-        function(text) tip:AddLine(text, GRAY_R, GRAY_G, GRAY_B, true) end) then
-      tip:AddLine("No cap on this tier right now.", GRAY_R, GRAY_G, GRAY_B, true)
-    end
-  elseif room.kind == "unknown" then
-    tip:AddLine("The game isn't reporting this tier's cap.", U.Colors.CAUTION_ORANGE[1], U.Colors.CAUTION_ORANGE[2], U.Colors.CAUTION_ORANGE[3], true)
-  else
-    -- Each cap that applies, with its numbers, then the room the binding one leaves
-    local c = t.currency
-    if room.season ~= nil then
-      local seasonUsed = c.useTotalEarned and c.totalEarned or c.quantity
-      tip:AddDoubleLine(c.useTotalEarned and "Season earned" or "Held",
-        T.Count(seasonUsed) .. "/" .. T.Count(c.maxQuantity), GRAY_R, GRAY_G, GRAY_B, 1, 1, 1)
-    end
-    if room.season == nil then
-      -- Only the weekly cap is left: the season's is lifted
-      T.NoSeasonCapLines(t, function(label, value) tip:AddDoubleLine(label, value, GRAY_R, GRAY_G, GRAY_B, 1, 1, 1) end,
-        function(text) tip:AddLine(text, GRAY_R, GRAY_G, GRAY_B, true) end)
-    end
-    if room.weekly ~= nil then
-      tip:AddDoubleLine("Earned this week", T.Count(c.earnedThisWeek) .. "/" .. T.Count(c.maxWeekly), GRAY_R, GRAY_G, GRAY_B, 1, 1, 1)
-    end
-    tip:AddDoubleLine("Room for more crests", T.Count(room.raw), GRAY_R, GRAY_G, GRAY_B, 1, 1, 1)
-    if t.packs > 0 then
-      tip:AddDoubleLine("In unopened packs", T.Count(t.packedCrests) .. " (" .. T.Packs(t.packs) .. ")", GRAY_R, GRAY_G, GRAY_B, 1, 1, 1)
-      tip:AddDoubleLine("Room after unopened packs", T.Count(Currency.Uncommitted(room, t.packedCrests, 0)),
-        GRAY_R, GRAY_G, GRAY_B, 1, 1, 1)
-      tip:AddLine("The faint band shows unopened crests that fit under this cap.", DIM_R, DIM_G, DIM_B, true)
-    end
-    if room.season ~= nil and room.weekly ~= nil then
-      tip:AddLine("Both limits apply. The meter shows the one with less room.", GRAY_R, GRAY_G, GRAY_B, true)
-    end
-    -- What frees each cap
-    if room.season ~= nil then
-      tip:AddLine(c.useTotalEarned and "Spending crests does not lower the season total. Season caps usually rise at weekly resets."
-        or "Spending some makes room again.", GRAY_R, GRAY_G, GRAY_B, true)
-    end
-    if room.weekly ~= nil then tip:AddLine("The weekly total resets each week.", GRAY_R, GRAY_G, GRAY_B, true) end
-  end
-  if room.kind == "none" or room.kind == "unknown" then
-    if t.packs > 0 then
-      tip:AddDoubleLine("In unopened packs", T.Count(t.packedCrests) .. " (" .. T.Packs(t.packs) .. ")", GRAY_R, GRAY_G, GRAY_B, 1, 1, 1)
-    end
+  if t.packs > 0 then
+    tip:AddDoubleLine("In unopened packs", T.Count(t.packedCrests) .. " (" .. T.Packs(t.packs) .. ")", GRAY_R, GRAY_G, GRAY_B, 1, 1, 1)
   end
   tip:AddLine(" ")
   tip:AddLine("Click to get more " .. T.TierLabel(ctx.season, tierKey) .. " crests.", unpack(U.Colors.INFO_BLUE))
@@ -115,18 +68,14 @@ end
 
 local function BuildBanner(host, page)
   local banner = Strip(host, U.Fonts.BODY, 112)
-  banner.Button = UI.CreateButton(banner, { text = "Open Packs", size = { 100, 22 },
-    point = { "RIGHT", banner, "RIGHT", -6, 0 },
-    onClick = function()
-      if banner.productKey then
-        CobysCrestExchange.EventBus:Fire(E.SessionCommand, "open_existing", banner.productKey)
-      end
-    end })
+  -- One press starts opening these packs and opens the first (Task #484)
+  banner.Button = Views.SecureOpen.CreateStarter(banner, { text = "Open Packs", size = { 100, 22 },
+    point = { "RIGHT", banner, "RIGHT", -6, 0 }, productKey = function() return banner.productKey end })
   page.banner = banner
   -- Until the first exchange: the whole flow in one line (Task #236)
   local first = Strip(host, U.Fonts.SMALL, 8)
   first.Icon:SetTexture(CobysCrestExchange.ICON)
-  first.Text:SetText("Your first exchange: click a tier, say how many, check the cost on Review, then buy and open the packs.")
+  first.Text:SetText("Your first exchange: click a tier, change the amount if you like, check the cost on Review, then Confirm.")
   page.first = first
 end
 
@@ -158,12 +107,11 @@ local function Build(host)
   return page
 end
 
--- The line under a tier's name: its cap meter's words (Task #247), or No cap
--- and Cap unknown
-local function TileSub(t, meter)
-  if meter then return T.MeterLine(meter) end
-  if t.room.kind == "none" then return "No cap" end
-  return "Cap unknown"
+-- The line under a tier's name: the crests its unopened packs hold, if any
+-- ("+20 in 2 packs"); the count beside it is what you hold now
+local function TileSub(t)
+  if (t.packs or 0) <= 0 then return "" end
+  return string.format("+%s in %s", T.Count(t.packedCrests), T.Packs(t.packs))
 end
 
 -- The trade up into each tier: only a locked one says anything (why, in
@@ -188,9 +136,8 @@ local function Model(ctx)
   for _, tier in ipairs(ctx.season.tiers) do
     local t = ctx.obs.tiers[tier.key]
     if t then
-      local meter = T.CapMeter(t)
-      model.nodes[tier.key] = { value = T.Count(t.currency.ok and t.currency.quantity or nil), sub = TileSub(t, meter),
-        icon = t.currency.icon, meter = meter }
+      model.nodes[tier.key] = { value = T.Count(t.currency.ok and t.currency.quantity or nil), sub = TileSub(t),
+        icon = t.currency.icon }
     end
   end
   for _, product in ipairs(ctx.season.products) do
@@ -203,26 +150,16 @@ local function RefreshBanner(page, ctx)
   local banner = page.banner
   banner.productKey = nil
   if not ctx.view.order and not ctx.view.plan then
-    -- A kind of pack that can open now comes first (a reward pack the cap
-    -- keeps shut would only refuse); else the first one held
-    local chosen, fallback
-    for _, product in ipairs(ctx.season.products) do
-      local n = ctx.obs.packs[product.key] or 0
-      local t = ctx.obs.tiers[product.to]
-      if n > 0 and t then
-        if (Currency.Openable(t.room, t.packList).byKey[product.key] or 0) > 0 then
-          chosen = chosen or product
-        else
-          fallback = fallback or product
-        end
-      end
+    -- The first kind of pack held
+    local product
+    for _, p in ipairs(ctx.season.products) do
+      if not product and (ctx.obs.packs[p.key] or 0) > 0 and ctx.obs.tiers[p.to] then product = p end
     end
-    local product = chosen or fallback
     if product then
       local n = ctx.obs.packs[product.key]
       banner.productKey = product.key
       banner.Icon:SetTexture(product.itemID and CobysCrestExchange.Seams.Call("ItemIcon", product.itemID) or 134400)
-      banner.Text:SetText(string.format("%s of %s waiting (%s crests)",
+      banner.Text:SetText(string.format("%s of %s ready to open (%s crests)",
         T.Packs(n), T.Tier(ctx.season, product.to), T.Count(n * product.yield)))
     end
   end

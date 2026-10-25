@@ -9,8 +9,9 @@
 --   obs = { version, at, season, inCombat,
 --     merchant = { open, isExchange, npcID, vendorName, inInstance, filterAll,
 --                  slotCount, offers = { [key] = Offer }, unsupported, readAt },
---     tiers = { [tierKey] = { tier, index, currency, room, packs, packedCrests,
---               packList = { { key, itemID, count, yield } } } },   (smallest first)
+--     tiers = { [tierKey] = { tier, index, currency, packs, packedCrests (the
+--               crests those packs hold), packList = { { key, itemID, count,
+--               yield } } } },   (smallest first)
 --     packs = { [productKey] = count }, packSpace = { [productKey] = n },
 --     lastSeen = Store offers (for the away view) }
 --
@@ -83,13 +84,13 @@ local function ReadTiers(season, packs)
     for _, product in ipairs(Seasons.PacksInto(season, tier.key)) do
       local n = packs[product.key] or 0
       count = count + n
-      if product.countsTowardEarningLimit ~= false then packed = packed + n * product.yield end
+      packed = packed + n * product.yield
       if n > 0 then
         list[#list + 1] = { key = product.key, itemID = product.itemID, count = n, yield = product.yield }
       end
     end
-    tiers[tier.key] = { tier = tier, index = index, currency = currency, room = Currency.Room(currency),
-      packs = count, packedCrests = packed, packList = list }
+    tiers[tier.key] = { tier = tier, index = index, currency = currency, packs = count, packedCrests = packed,
+      packList = list }
   end
   return tiers
 end

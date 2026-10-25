@@ -3,10 +3,11 @@
 --
 -- The player says how many they want ("I want [20] more Myth": minus and plus
 -- step by a pack, Max fills in the most any route allows, and an amount
--- between packs offers the two pack amounts around it). Every way of getting
--- that tier is then priced for exactly that amount (until an amount is
--- typed the routes show greyed and can't be chosen; a locked one still opens
--- its requirements):
+-- between packs offers the two pack amounts around it). A tier starts at one
+-- pack when a route can give it (Task #484), so Review is one press away.
+-- Every way of getting that tier is then priced for exactly that amount
+-- (with no amount, when nothing can give a pack, the routes show greyed and
+-- can't be chosen; a locked one still opens its requirements):
 --   * trade up from the tier below      "Spend 60 Hero (2 packs)"
 --   * trade down from the tier above
 --   * a plan using every lower tier     "Spend 30 Hero, 90 Champion in 2 steps"
@@ -37,8 +38,9 @@ local TILE_H = 56   -- a title and a reason that wraps to two lines
 local TILES = 3
 local SPENT, GAINED = { 1, 0.55, 0.3 }, { 0.3, 1, 0.3 }
 
--- The amount and the chosen route, kept while the tier stays the same
-local S = { tier = nil, crests = nil, route = nil }
+-- The amount and the chosen route, kept while the tier stays the same;
+-- prefill: a tier just chosen, not yet started at one pack
+local S = { tier = nil, crests = nil, route = nil, prefill = nil }
 local Get = { state = S }
 Views.Get = Get
 
@@ -79,7 +81,7 @@ local function TradeRoute(ctx, product)
   elseif q.status == "unavailable" then
     route.line = "Rate not seen yet: visit Vaskarn"
   elseif route.max == 0 then
-    route.line, route.blocked = T.WhyNone(season, q, ctx.obs), true
+    route.line, route.blocked = T.WhyNone(season, q), true
   else
     route.line = string.format("Up to %s now", T.Crests(season, product.to, route.max))
   end
@@ -96,7 +98,7 @@ local function PlanOptions(ctx, tierKey)
   end
   local reserves = {}
   for _, tier in ipairs(ctx.season.tiers) do reserves[tier.currencyID] = Store.GetReserve(tier.currencyID) end
-  return { spend = ps.spend, reserves = reserves, unsettled = CobysCrestExchange.Session.Unsettled(ctx.obs) }
+  return { spend = ps.spend, reserves = reserves }
 end
 
 local function Away(ctx) return not (ctx.obs.merchant and ctx.obs.merchant.isExchange) end
@@ -131,7 +133,7 @@ local function PlanRoute(ctx, tierKey)
   if Away(ctx) and (plan.maxCrests or 0) == 0 and plan.limiter == "unavailable" then
     -- Never seen at Vaskarn, and no packs of its own to open: closed until a visit
     route.open, route.max, route.state = false, 0, "away"
-    route.line = "None yet: " .. T.PlanLimiter(plan, season, true, ctx.obs)
+    route.line = "None yet: " .. T.PlanLimiter(plan, season, true)
     return route
   end
   local said = string.format("Plan into %s: max %s, stopped by %s in %s", tierKey, tostring(plan.maxCrests),
@@ -161,9 +163,9 @@ local function PlanRoute(ctx, tierKey)
     route.line = string.format("Up to %s from your packs: the trade up is %s", T.Crests(season, tierKey, route.max),
       gate.state == "locked" and "locked" or "not available")
   elseif plan.status == "too_many" and route.max > 0 then
-    route.line = "Can't reach that: " .. T.PlanLimiter(plan, season, Away(ctx), ctx.obs)
+    route.line = "Can't reach that: " .. T.PlanLimiter(plan, season, Away(ctx))
   elseif route.max == 0 then
-    route.line, route.blocked = "None right now: " .. T.PlanLimiter(plan, season, Away(ctx), ctx.obs), true
+    route.line, route.blocked = "None right now: " .. T.PlanLimiter(plan, season, Away(ctx)), true
   else
     route.line = string.format("Up to %s now, step by step", T.Crests(season, tierKey, route.max))
   end
@@ -172,9 +174,9 @@ end
 
 -- What limits a route, in a few words
 local function RouteWhy(r, page)
-  if r.kind == "plan" then return r.plan and T.PlanLimiter(r.plan, page.season, page.away, page.obs) end
+  if r.kind == "plan" then return r.plan and T.PlanLimiter(r.plan, page.season, page.away) end
   if r.quote then
-    if (r.max or 0) == 0 then return T.WhyNone(page.season, r.quote, page.obs) end
+    if (r.max or 0) == 0 then return T.WhyNone(page.season, r.quote) end
     return T.Limiter(r.quote.limiter or "")
   end
   return r.line
@@ -211,50 +213,11 @@ local function Choose(routes)
   return Plan.ChooseRoute(routes, S.route, S.crests ~= nil)
 end
 
--- Packs of the tiers below that the plan would use but the cap keeps shut,
--- each with what frees it (Task #292); the target's own are StillWorks'
-local function WaitingLines(page, ctx, tierKey, lines)
-  for _, r in ipairs(page.routes or {}) do
-    if r.kind == "plan" and r.plan then
-      for _, w in ipairs(r.plan.waiting or {}) do
-        if w.tier ~= tierKey then lines[#lines + 1] = T.WaitingLine(ctx.season, w, ctx.obs.tiers[w.tier]) end
-      end
-    end
+-- One pack of the tier, when a route that isn't a trade down can give it
+local function OnePack(routes)
+  for _, r in ipairs(routes) do
+    if r.open and not r.down and r.yield and (r.max or 0) >= r.yield then return r.yield end
   end
-end
-
--- What can still be done when a tier is at MAX or has no room for a pack
-local function StillWorks(page, ctx, tierKey)
-  local out, season = {}, ctx.season
-  local t = ctx.obs.tiers[tierKey]
-  if not T.Capped(t, page.yield) then return out end
-  if t and (t.packs or 0) > 0 then
-    local packs = string.format("%s unopened %s %s", T.Count(t.packs), T.Tier(season, tierKey), T.Plural(t.packs, "pack", "packs"))
-    local fit = T.Openable(t, page.yield)
-    if fit >= t.packs then
-      out[#out + 1] = string.format("Your %s can still open: use the Open Packs banner above.", packs)
-    elseif fit > 0 then
-      out[#out + 1] = string.format("%s of your %s can open now (use the Open Packs banner above); the rest wait until %s.",
-        T.Count(fit), packs, T.WaitFor(t))
-    else
-      out[#out + 1] = string.format("Your %s wait in your bags until %s.", packs, T.WaitFor(t))
-    end
-  end
-  -- Trading this tier up still works only if that trade really can run now
-  local index = Seasons.TierIndex(season, tierKey)
-  local up = index and season.tiers[index + 1]
-  if up then
-    for _, product in ipairs(Seasons.TradesInto(season, up.key)) do
-      if product.kind == "up" then
-        local q = Quote.MaxFor(ctx.obs, product.key, Quote.Controller.RouteOptions(ctx.obs, product))
-        if Eligibility.ForTrade(season, product, ctx.obs).state == "available" and (q.maxCrests or 0) > 0 then
-          out[#out + 1] = string.format("What still works: trading your %s up into %s, up to %s now (click %s on the first page).",
-            T.Tier(season, tierKey), T.Tier(season, up.key), T.Crests(season, up.key, q.maxCrests), T.TierLabel(season, up.key))
-        end
-      end
-    end
-  end
-  return out
 end
 
 -------------------------------------------------------------------------------
@@ -433,11 +396,9 @@ local function BuildExisting(host, page)
   existing.Text:SetJustifyH("LEFT")
   existing.Text:SetJustifyV("MIDDLE")
   existing.Text:SetMaxLines(2)
-  existing.Button = UI.CreateButton(existing, { text = "Open Packs", size = { 94, 20 },
-    point = { "RIGHT", existing, "RIGHT", -4, 0 },
-    onClick = function()
-      if existing.productKey then Bus():Fire(E.SessionCommand, "open_existing", existing.productKey) end
-    end })
+  -- One press starts opening these packs and opens the first (Task #484)
+  existing.Button = Views.SecureOpen.CreateStarter(existing, { text = "Open Packs", size = { 94, 20 },
+    point = { "RIGHT", existing, "RIGHT", -4, 0 }, productKey = function() return existing.productKey end })
   page.Existing = existing
 end
 
@@ -529,7 +490,7 @@ local function RefreshAmount(page, ctx, tierKey, routes, chosen)
   end
   page.best, page.bestRoute, page.yield, page.season, page.away = best, bestRoute, yield or 10, ctx.season, Away(ctx)
   page.Max:SetEnabled(best > 0)
-  page.routes, page.obs, page.downRoute = routes, ctx.obs, downRoute
+  page.routes, page.downRoute = routes, downRoute
   if not page.Input:HasFocus() then page.Input:SetCommittedValue(S.crests) end
   page.Unit:SetText("more " .. T.Tier(ctx.season, tierKey))
   local r = page.Round
@@ -550,11 +511,10 @@ local function RefreshExisting(page, ctx, tierKey, y)
   local t = ctx.obs.tiers[tierKey]
   if t and t.packs > 0 and not ctx.view.order then
     -- The button opens one kind of pack, so the line counts that kind only:
-    -- the first kind (smallest first, reward packs too) that fits the cap now
-    local fits = CobysCrestExchange.Currency.Openable(t.room, t.packList).byKey
+    -- the first kind held (smallest first, reward packs too)
     for _, product in ipairs(Seasons.PacksInto(ctx.season, tierKey)) do
       local n = ctx.obs.packs[product.key] or 0
-      if n > 0 and (fits[product.key] or 0) > 0 and not existing.productKey then
+      if n > 0 and not existing.productKey then
         existing.productKey = product.key
         existing.Text:SetText(string.format("%s ready to open: %s. Open them first.", T.Packs(n),
           T.Crests(ctx.season, tierKey, n * product.yield)))
@@ -574,19 +534,11 @@ local BUTTONS_TOP = -352 -- where Back and Review begin, from the page's top
 
 local function Warn(text) return T.Tint(U.Colors.CAUTION_ORANGE, text) end
 
--- Nothing can be made by trading up: the cap if that is why (it stops every
--- route), else a pointer to the routes' own reasons; what still works; and
--- how to reach a trade down, which is never chosen for you
+-- Nothing can be made by trading up: a pointer to the routes' own reasons,
+-- and how to reach a trade down, which is never chosen for you
 local function NoneLines(page, ctx, tierKey, lines)
-  local t = ctx.obs.tiers[tierKey]
-  if T.Capped(t, page.yield) then
-    lines[#lines + 1] = Warn(T.CapSentence(ctx.season, tierKey, t, page.yield))
-  else
-    lines[#lines + 1] = Warn(page.downRoute and "Trading up can't give you any right now: each route says why."
-      or "No exchange can give you more of this tier right now: each route says why.")
-  end
-  for _, line in ipairs(StillWorks(page, ctx, tierKey)) do lines[#lines + 1] = line end
-  WaitingLines(page, ctx, tierKey, lines)
+  lines[#lines + 1] = Warn(page.downRoute and "Trading up can't give you any right now: each route says why."
+    or "No exchange can give you more of this tier right now: each route says why.")
   local d = page.downRoute
   if d then
     local from = T.Tier(ctx.season, d.product.from)
@@ -627,7 +579,7 @@ local function FlowWords(buys, opens)
   if buys > 1 then
     -- Kept short: Review adds the pack count to this line on a docked panel
     return own .. (Seasons.CAPABILITIES.openAtVendor
-      and "For each purchase: buy, open the packs, then buy the next step."
+      and "Buy, then open the packs. At Vaskarn the next step buys itself."
       or "For each purchase: buy, close Vaskarn's window, open the packs, then talk to him again.")
   end
   return own .. "After buying, " .. close .. "."
@@ -692,18 +644,8 @@ local function SummaryText(page, ctx, tierKey, chosen, room)
     if #lines < fit then lines[#lines + 1] = PlanFlow(chosen.plan) end
   elseif chosen.ok then
     lines[#lines + 1] = FlowWords(1, 0)
-  else
-    WaitingLines(page, ctx, tierKey, lines)
   end
   return Finish(lines, ctx, chosen)
-end
-
--- The tier's cap in a few words, for the subtitle
-local function CapWords(t)
-  if not t or t.room.kind == "unknown" or t.room.raw == nil then return "Cap unknown." end
-  if t.room.kind == "none" then return "No cap." end
-  if t.room.raw <= 0 then return T.MaxBadge() .. "." end
-  return string.format("Cap allows %s more.", T.Count(t.room.raw))
 end
 
 local function ReviewReady(ctx, chosen)
@@ -724,13 +666,22 @@ local page = Window.AddPage("source", Build)
 function page:Refresh(ctx)
   local tierKey = ctx.nav.tier
   if not ctx.season or not tierKey then return Window.Go("overview") end
-  if S.tier ~= tierKey then S.tier, S.crests, S.route = tierKey, nil, nil end
+  if S.tier ~= tierKey then S.tier, S.crests, S.route, S.prefill = tierKey, nil, nil, true end
   local t = ctx.obs.tiers[tierKey]
   self.Icon:SetTexture(t and t.currency.icon or 134400)
   self.Title:SetText("Get " .. T.Currency(ctx.season, tierKey))
-  self.Sub:SetText(string.format("You have %s.  %s", T.Count(t and t.currency.ok and t.currency.quantity or nil), CapWords(t)))
+  self.Sub:SetText(string.format("You have %s.", T.Count(t and t.currency.ok and t.currency.quantity or nil)))
   local routes = Routes(ctx, tierKey)
-  -- Nothing is chosen, highlighted or drawn until an amount is typed
+  -- A tier just chosen starts at one pack (Task #484), priced and chosen at once
+  if S.prefill then
+    S.prefill = nil
+    local pack = OnePack(routes)
+    if pack then
+      S.crests = pack
+      routes = Routes(ctx, tierKey)
+    end
+  end
+  -- Nothing is chosen, highlighted or drawn without an amount
   local waiting = S.crests == nil
   local chosen = not waiting and Choose(routes) or nil
   self.chosen = chosen
