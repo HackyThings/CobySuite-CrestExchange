@@ -111,7 +111,6 @@ local function ReasonLines(result, out)
     elseif r.kind == "practicum" then
       if r.have and r.need then
         lines[#lines + 1] = string.format("Trading down needs Vaskarn's quest Upgrade Practicum. Progress: %d / %d.", r.have, r.need)
-        lines[#lines + 1] = "If the count stopped moving, logging out and back in has helped some players."
       elseif r.inLog then
         lines[#lines + 1] = "Trading down needs Vaskarn's quest Upgrade Practicum, which is in your quest log."
       else

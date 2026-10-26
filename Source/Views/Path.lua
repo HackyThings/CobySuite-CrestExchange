@@ -87,7 +87,9 @@ function Path:Render(season, stops)
   for i = 1, STOPS - 1 do
     local shown = i < n
     self.arrows[i]:SetShown(shown)
-    if shown then self.arrows[i].Anim:Play() else self.arrows[i].Anim:Stop() end
+    local anim = self.arrows[i].Anim
+    -- Every repaint renders: a flow already running isn't restarted
+    if not shown then anim:Stop() elseif not anim:IsPlaying() then anim:Play() end
   end
   if n == 0 then return end
   local total = (n - 1) * STEP

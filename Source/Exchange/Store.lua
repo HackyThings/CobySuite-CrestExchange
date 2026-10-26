@@ -111,6 +111,8 @@ local function CleanSeasonBucket(bucket)
     else
       table.insert(clean.history, 1, { key = "?", packs = 0, spent = 0, received = 0,
         outcome = "unreadable", endedAt = 0 })
+      -- The row in front never pushes the history past its cap (Task #538)
+      clean.history[MAX_HISTORY + 1] = nil
     end
   end
   return clean
@@ -176,9 +178,12 @@ function Store.IsReadOnly() return S.readOnly end
 -- The current character's bucket for the active season, or nil before login
 function Store.Bucket()
   if not S.data or not S.charKey or not S.seasonKey then return nil end
-  local char = S.data.chars[S.charKey]
-  if not char then return nil end
+  -- A newer build's data (read-only) may be shaped differently: only tables
+  -- are read, so a moved field never errors on every event (Task #538)
+  local char = type(S.data.chars) == "table" and S.data.chars[S.charKey]
+  if type(char) ~= "table" or type(char.seasons) ~= "table" then return nil end
   local bucket = char.seasons[S.seasonKey]
+  if bucket ~= nil and type(bucket) ~= "table" then return nil end
   if not bucket then
     if S.readOnly then return nil end
     bucket = { reserves = {}, autoOpen = false, history = {} }
@@ -196,7 +201,7 @@ end
 
 function Store.GetReserve(currencyID)
   local bucket = Store.Bucket()
-  return bucket and bucket.reserves and bucket.reserves[currencyID] or 0
+  return bucket and type(bucket.reserves) == "table" and bucket.reserves[currencyID] or 0
 end
 
 function Store.SetReserve(currencyID, amount)
@@ -226,7 +231,7 @@ end
 
 function Store.GetOffers()
   local bucket = Store.Bucket()
-  return bucket and bucket.offers or nil
+  return bucket and type(bucket.offers) == "table" and bucket.offers or nil
 end
 
 function Store.SaveOrder(order, ledger)
@@ -313,7 +318,7 @@ end
 
 function Store.GetHistory()
   local bucket = Store.Bucket()
-  return bucket and bucket.history or {}
+  return bucket and type(bucket.history) == "table" and bucket.history or {}
 end
 
 function Store.SaveCapture(text)

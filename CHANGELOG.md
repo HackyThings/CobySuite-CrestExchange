@@ -4,6 +4,21 @@ All notable changes to Coby's Crest Exchange are documented here. Format follows
 
 ## [Unreleased]
 
+## [1.0.4] - 2026-10-25
+
+### Changed
+
+- **Your other addons** (`/ce addons`) now lists Coby's Coinrot, sorted A to Z, with new pictures of each addon.
+- **Docked to Vaskarn's window.** At Vaskarn the exchange window is now exactly as tall as his list and drawn at the same size, at any UI scale, and it follows along when another addon makes his window bigger or smaller. If his window is shorter than the exchange's pages, they shrink to fit instead of being cut off. Away from him the window has its own size again.
+- Changing **Where it docks** in the settings moves an open window right away instead of on your next visit.
+- Smaller wording improvements across the windows.
+- Several smaller bug fixes.
+
+### Removed
+
+- The window's collapse button and the small tab it left beside Vaskarn's list are gone, and so is the Small tab choice under When visiting Vaskarn: the docked window takes their place. If you had picked Small tab, the full window opens instead.
+- Coby's Crest Exchange no longer has a page under the game's Options > AddOns, which only held a button for the settings. Open them with `/ce settings` or the minimap's addon list.
+
 ## [1.0.3] - 2026-10-24
 
 ### Changed

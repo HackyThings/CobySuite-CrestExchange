@@ -53,21 +53,31 @@ end
 -------------------------------------------------------------------------------
 -- Reading slots
 -------------------------------------------------------------------------------
+-- A currency's ID from a price line, or nil for an item. Only a currency link
+-- or an ID above 0 counts: GetCurrencyIDFromLink never returns nil, and an
+-- item link gets 0, which Lua reads as true.
+local function CurrencyID(link, currencyName)
+  local id = U.IDFromLink(link, "currency")
+  if id or not currencyName then return id end
+  id = Num(Seams.Call("CurrencyIDFromLink", link))
+  return id and id > 0 and id or nil
+end
+
+-- The price lines of one slot: { kind = "item" / "currency", id, amount },
+-- and whether every line could be read (an item not yet loaded has no link)
 local function ReadCosts(index)
   local count = Num(Seams.Call("CostCount", index)) or 0
   local costs, complete = {}, true
   for c = 1, math.min(count, MAX_COSTS) do
     local _, value, link, currencyName = Seams.Call("CostItem", index, c)
     value = Num(value)
-    if not value then
-      complete = false
-    elseif type(link) == "string" then
-      local currencyID = Seams.Call("CurrencyIDFromLink", link) or U.IDFromLink(link, "currency")
-      if currencyName or currencyID then
-        costs[#costs + 1] = { kind = "currency", id = currencyID, amount = value }
-      else
-        costs[#costs + 1] = { kind = "item", id = U.IDFromLink(link), amount = value }
-      end
+    local readable = value and type(link) == "string"
+    local currencyID = readable and CurrencyID(link, currencyName)
+    local itemID = readable and U.IDFromLink(link)
+    if readable and (currencyID or currencyName) then
+      costs[#costs + 1] = { kind = "currency", id = currencyID, amount = value }
+    elseif itemID then
+      costs[#costs + 1] = { kind = "item", id = itemID, amount = value }
     else
       complete = false
     end

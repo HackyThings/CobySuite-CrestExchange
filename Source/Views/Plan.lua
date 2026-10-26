@@ -170,7 +170,11 @@ local function SummaryText(ctx, plan)
   elseif plan.status == "invalid" then
     lines[#lines + 1] = "Enter a whole number of crests."
   end
-  if plan.planning then lines[#lines + 1] = "Visit Vaskarn to run this plan; the rates shown are from your last visit." end
+  if plan.planning then
+    lines[#lines + 1] = Plan.StartsWithOpen(plan) and (T.EARLY_PLAN_AWAY .. " The rates shown are from your last visit.")
+      or "Visit Vaskarn to run this plan; the rates shown are from your last visit."
+  end
+  if Store.IsReadOnly() then lines[#lines + 1] = T.StepBlocked("read_only") end
   if ctx.view.advisorOnly then lines[#lines + 1] = "Buying from this window was refused by the game." end
   return table.concat(lines, "\n")
 end
@@ -204,5 +208,6 @@ function page:Refresh(ctx)
     ok = plan.status == "ok" and (early or not plan.planning) and not ctx.obs.inCombat and not ctx.view.advisorOnly
       and (early or ctx.obs.merchant.isExchange == true) and ctx.view.state == "SELECTING"
   end
-  self.Review:SetEnabled(ok == true)
+  -- A Store that can't save (a newer build's data) reviews nothing
+  self.Review:SetEnabled(ok == true and not Store.IsReadOnly())
 end

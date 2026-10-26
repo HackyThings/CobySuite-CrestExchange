@@ -16,6 +16,7 @@ A better crest exchange at Vaskarn in Silvermoon (WoW Midnight 12.1.5). Choose h
 - Your balance per tier, on a bar in the tier's color, and the crests in your unopened packs.
 - A reserve per tier that Max and every exchange leave alone.
 - Locked trades explained, down to the gear slot.
+- The window docks beside Vaskarn's list, exactly as tall as it and at its size, even when another addon resizes his window.
 - Your Interact key can run the whole exchange.
 - A chat line when a newer version is out, which you can turn off in the settings.
 
@@ -26,7 +27,7 @@ A better crest exchange at Vaskarn in Silvermoon (WoW Midnight 12.1.5). Choose h
 3. Press Review, check the cost, then Confirm.
 4. Press Open Next Pack: it opens each pack, with Vaskarn's window open or closed. While his window stays open, a plan's next step buys itself; if you walked away, talk to him and keep going.
 
-Stop, combat, or closing Vaskarn's window pauses the buying; nothing more is bought until you confirm again.
+Stop, combat, or closing Vaskarn's window pauses the buying; nothing more is bought until you confirm again, or press Buy Step for a plan stopped between steps.
 
 ## Install
 

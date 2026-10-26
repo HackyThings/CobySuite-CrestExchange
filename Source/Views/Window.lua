@@ -13,10 +13,11 @@
 -- before, or amount when resuming). Refreshes are folded into one per frame.
 --
 -- At the vendor the window opens by itself as the "When visiting Vaskarn"
--- setting says (the window, its small tab, or nothing), and Dock places it
--- beside the merchant window. Collapsing and expanding change only what
--- shows now, never that setting. Closing the window never touches an order;
--- the session keeps watching in the background.
+-- setting says (the window, or nothing), and Dock docks it beside the
+-- merchant window, her height and scale; docked in a window shorter than
+-- its own, the pages are scaled down to fit (Window.Fit). Closing the
+-- window never touches an order; the session keeps watching in the
+-- background.
 -------------------------------------------------------------------------------
 
 local Views = CobysCrestExchange.Views
@@ -27,8 +28,13 @@ local UI = CobySuite_CobysCrestExchange.UI
 local U = CobySuite_CobysCrestExchange.Utilities
 local E = CobysCrestExchange.Events
 
--- The height of Blizzard's merchant window, so the two sit side by side as a pair
+-- The height of Blizzard's merchant window, so the two sit side by side as a
+-- pair; the pages are laid out for the content area this size leaves
+-- (CONTENT_TOP below the title and header, CONTENT_INSET at the sides and
+-- bottom)
 local WIDTH, HEIGHT = 400, 444
+local CONTENT_TOP, CONTENT_INSET = 48, 12
+local CONTENT_NEED = HEIGHT - CONTENT_TOP - CONTENT_INSET
 local PROGRESS_STATES = {
   BUYING = true, WAITING_FOR_PURCHASE = true, READY_TO_OPEN = true, WAITING_FOR_OPEN = true,
   WAITING_FOR_LOOT = true, PAUSED = true, COMPLETE = true, UNCERTAIN = true, NEXT_STEP = true,
@@ -50,6 +56,8 @@ local frame = UI.CreateWindow({
     key = "exchange",
     defaults = { point = "CENTER", relPoint = "CENTER", x = 0, y = 60 },
   },
+  -- a drag away from her side: its own scale back, that spot saved
+  onDragStop = function(f) if Views.Dock then Views.Dock.DragStopped(f) end end,
 })
 Window.frame = frame
 
@@ -60,8 +68,27 @@ frame.PlaceText = frame:CreateFontString(nil, "OVERLAY", U.Fonts.SMALL)
 frame.PlaceText:SetPoint("TOPRIGHT", -14, -30)
 
 frame.Content = CreateFrame("Frame", nil, frame)
-frame.Content:SetPoint("TOPLEFT", 12, -48)
-frame.Content:SetPoint("BOTTOMRIGHT", -12, 12)
+
+-- The pages at the scale that fits the window: 1 unless docked in a window
+-- shorter than the pages' own (the offsets are in the content's units)
+local fit = { scale = 1 }
+Window.fit = fit   -- how the pages were fitted last (docked height, scale), for the suites
+local function PlaceContent(scale)
+  local content = frame.Content
+  content:SetScale(scale)
+  content:ClearAllPoints()
+  content:SetPoint("TOPLEFT", CONTENT_INSET / scale, -CONTENT_TOP / scale)
+  content:SetPoint("BOTTOMRIGHT", -CONTENT_INSET / scale, CONTENT_INSET / scale)
+end
+PlaceContent(1)
+
+function Window.Fit()
+  local docked = Views.Dock and Views.Dock.DockedHeight(frame)
+  local scale = docked and Views.Dock.ContentScale(docked - CONTENT_TOP - CONTENT_INSET, CONTENT_NEED) or 1
+  fit.docked, fit.scale = docked, scale
+  PlaceContent(scale)
+  if frame:IsShown() then Window.Refresh() end
+end
 
 -------------------------------------------------------------------------------
 -- Pages
@@ -147,10 +174,10 @@ end
 -------------------------------------------------------------------------------
 -- Showing
 -------------------------------------------------------------------------------
--- The full window
-local function ShowFull()
+-- The window, docked beside the vendor's at Vaskarn (a window already up
+-- keeps whether it opened by itself)
+function Window.Show()
   if Views.Dock then
-    Views.Dock.HideTab()
     Views.Dock.Place(frame)
   else
     frame:RestoreState()
@@ -159,43 +186,14 @@ local function ShowFull()
   Window.RefreshNow()
 end
 
--- The full window, or with "tab" only its small tab
-function Window.Show(how)
-  if how == "tab" and Views.Dock then
-    frame:Hide()
-    Views.Dock.ShowTab(frame)
-    return
-  end
-  ShowFull()
-end
+function Window.Hide() frame:Hide() end
 
--- Collapse to the tab for now; the exchange carries on in the background
-function Window.Collapse()
-  if not Views.Dock then return end
-  local autoShown = Window.autoShown
-  Views.Dock.ShowTab(frame)
-  frame:Hide()
-  Window.autoShown = autoShown
-end
-
--- Expand from the tab
-function Window.Expand()
-  local autoShown = Window.autoShown
-  ShowFull()
-  Window.autoShown = autoShown
-end
-
-function Window.Hide()
-  frame:Hide()
-  if Views.Dock then Views.Dock.HideTab() end
-end
-
--- /ce and the compartment: open fully when nothing shows, close whatever shows
+-- /ce and the compartment
 function Window.Toggle()
-  if frame:IsShown() or (Views.Dock and Views.Dock.TabShown()) then
+  if frame:IsShown() then
     Window.Hide()
   else
-    Window.Expand()
+    Window.Show()
   end
 end
 
@@ -224,31 +222,30 @@ local function OnMerchant(state)
     C_Timer.After(0, function()
       local obs = CobysCrestExchange.Observer.Current()
       if not (obs.merchant and obs.merchant.isExchange) then return end
-      local tabShown = Views.Dock and Views.Dock.TabShown()
-      local how = obs.season and Config.VendorOpening(Config.Get(Config.Options.VENDOR_OPEN), frame:IsShown(), tabShown)
-      if how then
-        Window.Show(how)
+      if obs.season and Config.VendorOpening(Config.Get(Config.Options.VENDOR_OPEN), frame:IsShown()) then
+        Window.Show()
         Window.autoShown = true
       elseif frame:IsShown() and Views.Dock then
         Views.Dock.Place(frame)
-      elseif tabShown then
-        Views.Dock.ShowTab(frame)
       end
     end)
-  elseif state == "closed" and (frame:IsShown() or (Views.Dock and Views.Dock.TabShown())) then
+  elseif state == "closed" and frame:IsShown() then
     local view = CobysCrestExchange.Session.View()
     local idle = not view.order and (view.state == "IDLE" or view.state == "SELECTING" or view.state == "COMPLETE")
     if Window.autoShown and idle then
       Window.Hide()
     elseif Views.Dock then
-      if frame:IsShown() then Views.Dock.FloatFree(frame) end
-      if Views.Dock.TabShown() then Views.Dock.FloatFree(Views.Dock.tab) end
+      Views.Dock.FloatFree(frame)
     end
   end
 end
 
 function listener:ReceiveEvent(event, a)
   if event == E.MerchantChanged then OnMerchant(a) end
+  -- A reset of every setting fires with no name
+  if event == E.ConfigChanged and (a == nil or a == CobysCrestExchange.Config.Options.WINDOW_POSITION) and Views.Dock then
+    Views.Dock.Reposition()
+  end
   if event == E.SelectionChanged and type(a) == "table" and a.resume then
     nav.page, nav.productKey, nav.tier = "amount", a.productKey, a.tier
   end
@@ -273,13 +270,4 @@ frame.SettingsButton = UI.CreateSettingsGearButton(frame, {
   height = frame.CloseButton and frame.CloseButton:GetHeight() or 24,   -- the close X's size, like its neighbour "?"
   tooltip = "Coby's Crest Exchange settings",
   onClick = function() CobysCrestExchange.Config.ToggleSettings() end,
-})
--- Collapse to a small tab beside the vendor window (the tab's + expands it)
-frame.CollapseButton = UI.CreateIconButton(frame, {
-  name = "CobysCrestExchangeCollapseButton",
-  atlas = UI.FOLD_ATLAS.open,
-  size = 18,
-  point = { "RIGHT", frame.SettingsButton, "LEFT", -4, 0 },
-  tooltip = "Collapse to a small tab beside the vendor window",
-  onClick = function() Window.Collapse() end,
 })

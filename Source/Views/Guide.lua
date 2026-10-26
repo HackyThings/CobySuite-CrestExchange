@@ -43,7 +43,7 @@ Guide.SECTIONS = {
         "It opens one pack per press. At Vaskarn a plan's next step buys itself; after a reload or a walk away, the button buys it.",
         "Packs open with Vaskarn's window open or closed. Pressing quickly is safe.",
         "Packs already in your bags get an Open Packs banner on the first page. Its press opens the first pack; the button opens the rest.",
-        "Your Interact key also presses the button while this window is open and expanded. Use a key without Shift, Ctrl, Alt or Meta.",
+        "Your Interact key also presses the button while this window is open. Use a key without Shift, Ctrl, Alt or Meta.",
         "It never works in combat. When a plan needs Vaskarn again, the same key talks to him.",
         "On the Interact key settings page, choose whether the key presses the button and whether the walk back may turn on Enable Interact Key.",
     }) } },
@@ -79,7 +79,7 @@ Guide.SECTIONS = {
   { key = "settings", title = "Settings and help", atlas = "common-icon-backarrow",
     summary = "Where the window sits, and where to find this guide.",
     body = { T.Bullets({
-        "Settings cover what talking to Vaskarn brings up (window, tab or nothing), your Interact key, where the window docks, and whether you hear about newer versions.",
+        "Settings cover what talking to Vaskarn brings up (the window or nothing), your Interact key, where the window docks, and whether you hear about newer versions.",
         "The gear on the exchange window opens them too. Changes apply when you press Apply.",
         "What's new lists what changed in each version, and opens by itself after an update.",
     }) },

@@ -596,10 +596,11 @@ end
 
 -- The lines every summary ends with: where to go, and a refused buy
 local function Finish(lines, ctx, chosen, skipVisit)
-  local openOnly = chosen and chosen.ok and chosen.kind == "plan" and Plan.OpenOnly(chosen.plan)
-  if not skipVisit and not openOnly and not (ctx.obs.merchant and ctx.obs.merchant.isExchange) then
-    lines[#lines + 1] = "Visit Vaskarn to exchange."
+  local plan = chosen and chosen.ok and chosen.kind == "plan" and chosen.plan
+  if not skipVisit and not (plan and Plan.OpenOnly(plan)) and not (ctx.obs.merchant and ctx.obs.merchant.isExchange) then
+    lines[#lines + 1] = plan and Plan.StartsWithOpen(plan) and T.EARLY_PLAN_AWAY or "Visit Vaskarn to exchange."
   end
+  if Store.IsReadOnly() then lines[#lines + 1] = T.StepBlocked("read_only") end
   if ctx.view.advisorOnly then lines[#lines + 1] = "Buying from this window was refused by the game." end
   return table.concat(lines, "\n")
 end
@@ -649,7 +650,8 @@ local function SummaryText(page, ctx, tierKey, chosen, room)
 end
 
 local function ReviewReady(ctx, chosen)
-  if not (chosen and chosen.ok) then return false end
+  -- A Store that can't save (a newer build's data) reviews nothing
+  if not (chosen and chosen.ok) or Store.IsReadOnly() then return false end
   -- A plan that only opens your own packs buys nothing: no vendor, no buying checks
   if chosen.kind == "plan" and Plan.OpenOnly(chosen.plan) then
     return not ctx.obs.inCombat and ctx.view.state == "SELECTING"

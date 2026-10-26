@@ -4,8 +4,8 @@
 -- The suite's standard settings window (CobySuite.UI.CreateSettingsWindow,
 -- the compact size preset, 640 x 460) with three categories (redesigned 2026-10-01,
 -- Task #53):
---   Exchange      When visiting Vaskarn (three picture tiles: the window, its
---                 small tab, or nothing) and Keep at least (a button to the
+--   Exchange      When visiting Vaskarn (two picture tiles: the window, or
+--                 nothing) and Keep at least (a button to the
 --                 exchange window's Before you spend page, where reserves
 --                 are edited; they are per character, so not settings), then
 --                 the suite's version check (its Updates section)
@@ -18,9 +18,7 @@
 -- a Guide footer button. Built at load, so opening it never creates frames in
 -- combat; the controls are painted from config on every show, a
 -- ConfigChanged event repaints an open window, and the key card repaints on
--- binding and combat changes. The addon is also listed under Options >
--- AddOns with a button that opens this window
--- (CobySuite.UI.RegisterSettingsCategory).
+-- binding and combat changes.
 -------------------------------------------------------------------------------
 
 local Config = CobysCrestExchange.Config
@@ -38,7 +36,7 @@ end
 
 -------------------------------------------------------------------------------
 -- The mini scene on the picture tiles: Vaskarn's list as a grey panel, the
--- exchange window as a brand-blue one, its tab as a short blue strip. Drawn
+-- exchange window as a brand-blue one. Drawn
 -- once per tile, centered; previewPaint brightens the chosen tile's picture.
 -------------------------------------------------------------------------------
 local SCENE_H = 26
@@ -51,7 +49,7 @@ local function Rect(host, color, w, h)
   return t
 end
 
--- kind: "right" | "left" | "tab" | "apart" | "both" | "closed"
+-- kind: "right" | "left" | "apart" | "both" | "closed"
 local function Scene(kind)
   return function(frame)
     local brand = { U.HexToRGB(CobysCrestExchange.BRAND_COLOR) }
@@ -76,8 +74,6 @@ local function Scene(kind)
       Add(Rect(stage, brand, PANEL_W, SCENE_H), true):SetPoint("RIGHT", list, "LEFT", -GAP, 0)
     elseif kind == "apart" then
       Add(Rect(stage, brand, PANEL_W, SCENE_H - 6)):SetPoint("BOTTOMLEFT", list, "TOPRIGHT", GAP + 10, -(SCENE_H - 6))
-    elseif kind == "tab" then
-      Add(Rect(stage, brand, PANEL_W, 7)):SetPoint("TOPLEFT", list, "TOPRIGHT", GAP, 0)
     elseif kind == "closed" then
       local word = stage:CreateFontString(nil, "OVERLAY", U.Fonts.DATA)
       word:SetPoint("LEFT", list, "RIGHT", GAP + 2, 0)
@@ -160,16 +156,13 @@ local window = UI.CreateSettingsWindow({
       build = function(panel)
         panel:Section("When visiting Vaskarn", { icon = CobysCrestExchange.ICON })
         panel:Tiles{
-          key = Opt.VENDOR_OPEN, columns = 3, height = 100,
+          key = Opt.VENDOR_OPEN, columns = 2, height = 100,
           options = {
             SceneTile("window", "right", "Full window", "Opens beside his list, ready to use.",
               "Talking to Vaskarn opens the exchange window beside his list."),
-            SceneTile("tab", "tab", "Small tab", "A tab waits beside his list. Click it to open.",
-              "Talking to Vaskarn shows a small tab beside his list; click it when you want the exchange."),
             SceneTile("off", "closed", "Stay closed", "Nothing opens: /ce opens it when you want.",
               "Talking to Vaskarn opens nothing. Type /ce, or use the AddOns menu, when you want the exchange."),
           },
-          description = "The collapse button on the window hides it to the tab for this visit only; this choice decides every visit.",
         }
         panel:Section("Keep at least", { atlas = "common-icon-checkmark" })
         panel:Button{
@@ -191,7 +184,7 @@ local window = UI.CreateSettingsWindow({
             if block == "receipt" then
               CobysCrestExchange.EventBus:Fire(CobysCrestExchange.Events.SessionCommand, "done")
             end
-            Window.Expand()
+            Window.Show()
             Window.Go("before")
           end,
         }
@@ -248,12 +241,12 @@ local window = UI.CreateSettingsWindow({
             SceneTile("auto", "both", "Automatic", "Whichever side has room, trying right first."),
             SceneTile("floating", "apart", "Saved position", "Where you last dragged it, even at Vaskarn."),
           },
-          description = "When the side you prefer has no room, the window uses the other side, then its saved position. The small tab sits in the same place.",
+          description = "When the side you prefer has no room, the window uses the other side, then its saved position. Docked, it matches his window's height and size.",
         }
         panel:Button{
           text = "Reset Window Position", width = 180,
           enabledWhen = function() return Views().Dock ~= nil and Views().Dock.HasSavedSpot() end,
-          description = "Takes effect immediately. Away from Vaskarn the window goes back to its starting spot, just above the middle of your screen.",
+          description = "The window moves at once, unless an exchange is under way. Away from Vaskarn it goes back to its starting spot, just above the middle of your screen.",
           onClick = function(w)
             if Views().Dock then Views().Dock.ResetPosition() end
             w:RefreshState()
@@ -297,20 +290,3 @@ Config.SettingsWindow = window
 -- The Interact key card as the window would show it now (its state word in
 -- stateText), for Verify's key-card check; reads only
 function Config.KeyCard() return KeyCard(window) end
-
--------------------------------------------------------------------------------
--- Options > AddOns entry (registered once this addon has finished loading)
--------------------------------------------------------------------------------
-EventUtil.ContinueOnAddOnLoaded("CobysCrestExchange", function()
-  UI.RegisterSettingsCategory({
-    name        = "Coby's Crest Exchange",
-    brandColor  = CobysCrestExchange.BRAND_COLOR,
-    version     = CobysCrestExchange.VERSION,
-    description = {
-      "A better crest exchange at Vaskarn: see what you can convert, pick an amount, and convert in a few clicks.",
-      "The settings live in the addon's own settings window.",
-    },
-    slash       = "/ce settings",
-    onOpen      = Config.OpenSettings,
-  })
-end)

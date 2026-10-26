@@ -15,6 +15,22 @@ CobysCrestExchange.Data = CobysCrestExchange.Data or {}
 
 CobysCrestExchange.Data.Changelog = {
   {
+    version = "1.0.4",
+    title = "Docking and small fixes",
+    date = "2026-10-25",
+    changed = {
+      "Your addons: {/ce addons} now lists Coby's Coinrot, A to Z, with new pictures",
+      "Docked: as tall as Vaskarn's window and at its size, even rescaled",
+      "Where it docks: moves an open window right away",
+      "Small tab: gone with the collapse button; the full window opens",
+      "Settings: open them with {/ce settings} (no Options > AddOns page)",
+      "Smaller wording improvements",
+    },
+    fixed = {
+      "Several smaller bug fixes",
+    },
+  },
+  {
     version = "1.0.3",
     title = "No more crest caps, fewer presses",
     date = "2026-10-24",

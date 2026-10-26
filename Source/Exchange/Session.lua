@@ -595,7 +595,8 @@ StartPlanStep = function(auto)
   local q = CobysCrestExchange.Quote.Build(obs, { productKey = step.key, crests = step.packs * step.yield },
     { reserve = StepReserve(step) })
   if q.status ~= "ok" or q.planning then
-    return Enter(ST.NEXT_STEP, nil, q.limiter or q.status)
+    -- A step with no live offer is "unavailable", never the quote's limiter (Task #538)
+    return Enter(ST.NEXT_STEP, nil, q.planning and "unavailable" or q.limiter or q.status)
   end
   -- The step buys only on the terms the player approved: a changed price,
   -- yield or pack count stops it (Discard and plan again)

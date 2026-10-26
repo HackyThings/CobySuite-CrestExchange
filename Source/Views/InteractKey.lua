@@ -218,7 +218,7 @@ owner:SetScript("OnEvent", function(_, event, name)
   InteractKey.Sync()
 end)
 
--- The button showing or hiding (the window opened, closed or collapsed, or
+-- The button showing or hiding (the window opened or closed, or
 -- the page changed) changes what the key should do
 function InteractKey.Watch(button)
   button:HookScript("OnShow", InteractKey.Sync)

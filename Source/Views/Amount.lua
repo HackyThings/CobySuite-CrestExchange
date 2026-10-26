@@ -193,6 +193,7 @@ local function ProblemLines(page, q, ctx)
   if ctx.view.advisorOnly then
     lines[#lines + 1] = "Buying from this window was refused by the game. Buy from Vaskarn's own list; this window keeps counting."
   end
+  if Store.IsReadOnly() then lines[#lines + 1] = T.StepBlocked("read_only") end
   local notice = T.Notice(ctx.view.notice)
   if notice and ctx.view.state == "SELECTING" then lines[#lines + 1] = notice end
   return table.concat(lines, "\n")
@@ -228,7 +229,8 @@ local function RefreshControls(page, q, ctx)
   local ok = q.status == "ok" and not q.planning and not ctx.obs.inCombat and not ctx.view.advisorOnly
     and Seasons.CAPABILITIES.buyFromAddon == true and ctx.obs.merchant.isExchange == true
   page.Review:SetShown(not q.planning)
-  page.Review:SetEnabled(ok == true and ctx.view.state == "SELECTING")
+  -- A Store that can't save (a newer build's data) reviews nothing
+  page.Review:SetEnabled(ok == true and ctx.view.state == "SELECTING" and not Store.IsReadOnly())
   page.Planning:SetShown(q.planning == true)
 end
 

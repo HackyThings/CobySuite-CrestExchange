@@ -3,34 +3,31 @@ local Config = CobysCrestExchange.Config
 ---------------------------------------------------------------------------
 -- Opening at Vaskarn (Task #53, 2026-10-01): one explicit setting, "When
 -- visiting Vaskarn", replaces the old Show at Vaskarn checkbox and the
--- collapsed state the window used to remember. Collapsing and expanding
--- the window change only what shows now, never this setting.
+-- collapsed state the window used to remember. Since Task #549 the window
+-- has no collapse and no small tab: it is docked to Vaskarn's window.
 ---------------------------------------------------------------------------
 
--- The saved settings from before the change: Show at Vaskarn off becomes
--- Stay closed, a remembered collapse becomes Small tab. Both old keys
--- are removed, so this runs once. saved: the config's SavedVariable (its
--- defaults already filled); windowState: COBYS_CREST_EXCHANGE_WINDOW_STATE.
+-- The saved settings from before: Show at Vaskarn off becomes Stay closed;
+-- the Small tab choice (and a remembered collapse, which became it) is the
+-- full window now. The old keys are removed, so this runs once. saved: the
+-- config's SavedVariable (its defaults already filled); windowState:
+-- COBYS_CREST_EXCHANGE_WINDOW_STATE.
 function Config.MigrateOpening(saved, windowState)
   if type(saved) ~= "table" then return end
+  if saved.vendorOpen == "tab" then saved.vendorOpen = "window" end
   local shown = saved.showPanelAtVendor
   local collapsed = type(windowState) == "table" and windowState.exchangeCollapsed or nil
   if shown == nil and collapsed == nil then return end
-  if shown == false then
-    saved.vendorOpen = "off"
-  elseif collapsed == true then
-    saved.vendorOpen = "tab"
-  end
+  if shown == false then saved.vendorOpen = "off" end
   saved.showPanelAtVendor = nil
   if type(windowState) == "table" then windowState.exchangeCollapsed = nil end
 end
 
--- What talking to Vaskarn brings up: "window", "tab", or nil (nothing:
--- Stay closed, or the window or its tab is already up, which the dock only
--- moves beside his list)
-function Config.VendorOpening(setting, windowShown, tabShown)
-  if windowShown or tabShown or setting == "off" then return nil end
-  if setting == "tab" then return "tab" end
+-- What talking to Vaskarn brings up: "window", or nil (nothing: Stay
+-- closed, or the window is already up, which the dock only moves beside
+-- his list)
+function Config.VendorOpening(setting, windowShown)
+  if windowShown or setting == "off" then return nil end
   return "window"
 end
 
@@ -40,7 +37,7 @@ end
 local base = CobySuite_CobysCrestExchange.Config.New({
   savedVariable = "COBYS_CREST_EXCHANGE_CONFIG",
   options = {
-    VENDOR_OPEN           = "vendorOpen",            -- what talking to Vaskarn brings up: window, tab, off
+    VENDOR_OPEN           = "vendorOpen",            -- what talking to Vaskarn brings up: window, off
     WINDOW_POSITION       = "windowPosition",        -- where it docks: auto, right, left, floating
     USE_INTERACT_KEY      = "useInteractKey",        -- the Interact key presses the one button
     HOLD_INTERACT_SETTING = "holdInteractSetting",   -- Enable Interact Key held on while a plan waits for Vaskarn
@@ -56,7 +53,7 @@ local base = CobySuite_CobysCrestExchange.Config.New({
   -- Set refuses a failing value and InitializeData puts the default back for
   -- a failing saved one (a hand-edited or damaged file)
   validate = {
-    ["vendorOpen"] = { type = "string", values = { "window", "tab", "off" } },
+    ["vendorOpen"] = { type = "string", values = { "window", "off" } },
     ["windowPosition"] = { type = "string", values = { "auto", "right", "left", "floating" } },
     ["useInteractKey"] = { type = "boolean" },
     ["holdInteractSetting"] = { type = "boolean" },

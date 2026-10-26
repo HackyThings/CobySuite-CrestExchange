@@ -237,22 +237,13 @@ local OPEN_BLOCK = {
 }
 function Text.OpenBlock(reason) return OPEN_BLOCK[reason] or "" end
 
--- One line for the collapsed tab's tooltip, or nil when nothing is under way
-local TAB_STATUS = {
-  BUYING = "Buying packs.", WAITING_FOR_PURCHASE = "Buying packs.",
-  READY_TO_OPEN = "Packs ready to open.", WAITING_FOR_OPEN = "Opening a pack.", WAITING_FOR_LOOT = "Opening a pack.",
-  PAUSED = "An exchange is waiting to be finished.", UNCERTAIN = "An exchange needs checking. Open the window and press Check Again.",
-  REVIEWING = "Waiting for your confirmation.",
-}
-TAB_STATUS.NEXT_STEP = "The next step of your plan is ready."
-
-function Text.TabStatus(view)
-  return view and TAB_STATUS[view.state] or nil
-end
-
 -- The caption under a tile's count: the balance you hold, set apart from the
 -- crests still in unopened packs in the line beside it
 Text.HELD_CAPTION = "Held"
+
+-- A plan that starts by opening your packs, away from Vaskarn: the opening
+-- can start where you stand, the purchases wait for him (Task #538)
+Text.EARLY_PLAN_AWAY = "The opening can start here; the purchases wait until you visit Vaskarn."
 
 -- "your Hero pack" / "your 2 Hero packs"
 local function YourPacks(season, tierKey, n)
