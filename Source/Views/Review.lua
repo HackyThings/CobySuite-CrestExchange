@@ -8,7 +8,7 @@
 -- crest's icon, the amount, and its balance before and after the packs open;
 -- hovering a row shows the crest's own tooltip), how the plan runs, and a
 -- banner that exchanges can't be refunded (a trade down gets its own
--- warning).
+-- warning; a trade down plan one that names every tier it spends).
 --
 -- Protections: Confirm sits in the middle of the page, away from where
 -- Review was pressed, and only arms a moment after the page appears, so a
@@ -266,8 +266,10 @@ local function Entries(ctx, plan, quote)
       icon = Icon(ctx, tierKey), before = before, after = after }
   end
   if plan then
+    -- A trade down names what it gives up, even when a pack it opens pays (Task #558)
+    local spent = plan.down and plan.givenUp or plan.spendBy
     for _, tier in ipairs(ctx.season.tiers) do
-      local n = plan.spendBy and plan.spendBy[tier.key]
+      local n = spent and spent[tier.key]
       if n and n > 0 and #list < ROWS - 1 then Add(#list == 0 and "You spend" or "", tier.key, n, true) end
     end
     -- Opening packs you have spends no balance
@@ -333,6 +335,10 @@ local function InfoText(ctx, steps, plan)
   local flow = Views.Get.FlowWords(buys, opens)
   if plan then flow = flow .. string.format(" %s to open in all.", T.Packs(packs)) end
   lines[#lines + 1] = flow
+  if plan and plan.down then
+    -- A trade down plan: one warning naming every tier it spends (Task #557)
+    lines[#lines + 1] = U.WrapColor(U.Colors.CAUTION_ORANGE, T.DownPlanWarning(ctx.season, plan, true))
+  end
   for _, s in ipairs(steps) do
     if s.down then
       -- The refund banner under this says it can't be undone

@@ -25,7 +25,8 @@ Guide.SECTIONS = {
         "Click the tier you want more of. It starts at one pack; type how many, or use + and Max. Every route is priced for that amount.",
         "Routes: trade up from the tier below, a plan from the lower tiers, or trade down from the tier above.",
         "A route that works is picked and highlighted, plan first, then trade up. Click another to use it instead.",
-        "Trading down is never picked for you, and Review warns you before it gives up a higher tier.",
+        "Trading down spends the tier just above first. When that runs short, it trades down from higher tiers too, one step at a time.",
+        "Trading down is never picked for you, and Review names every tier it gives up before you confirm.",
         "Review lists what you spend and receive. Confirm starts the exchange. Exchanges can't be refunded.",
     }) },
     try = { { "/ce", "Open or close the exchange window" } } },
@@ -62,7 +63,7 @@ Guide.SECTIONS = {
     body = { T.Bullets({
         "Trading up needs the achievement of the tier you spend, earned on this character. Hero into Myth needs Hero of the Mist.",
         "The achievement counts the highest item level each gear slot has reached, so one low slot holds it back.",
-        "Trading down needs Vaskarn's quest Upgrade Practicum.",
+        "Trading down needs Vaskarn's quest Upgrade Practicum, for every step down.",
         "Trade Requirements, on the first page, lists every trade and what it needs.",
     }) } },
   { key = "stopping", title = "Stopping and coming back", atlas = "common-icon-undo",

@@ -15,6 +15,23 @@ CobysCrestExchange.Data = CobysCrestExchange.Data or {}
 
 CobysCrestExchange.Data.Changelog = {
   {
+    version = "1.0.5",
+    title = "Deeper trade downs and safer plans",
+    date = "2027-01-01",
+    changed = {
+      "Updated for patch 12.1.7",
+      "Trading down: uses higher tiers when the one above can't pay",
+      "Review: names every tier a trade down gives up, with amounts",
+    },
+    fixed = {
+      "Unconfirmed purchase: can't be bought again in the same order",
+      "Stop: the plan's next step now waits for Buy Step",
+      "Plans: every later trade is checked before a step spends",
+      "Plans: one that needs a grayed-out trade is no longer offered",
+      "Trading down: opening a pack to pay now says what it gives up",
+    },
+  },
+  {
     version = "1.0.4",
     title = "Docking and small fixes",
     date = "2026-10-25",

@@ -128,13 +128,15 @@ local PAUSE = {
   bags = "Your bags are full.",
   stock = "The vendor is out of stock.",
   blocked = "The game didn't allow buying from this window. Buy from Vaskarn's own list instead.",
-  refused = "The game refused the purchase.",
   restored = "You stopped in the middle of this exchange.",
   more_to_buy = "The packs bought so far are open. The rest of this exchange is still to buy.",
   checked = "Checked.",
   arrived = "The last purchase showed up and is counted. Review the rest to keep buying.",
 }
-function Text.Pause(reason) return PAUSE[reason] or reason end
+function Text.Pause(reason)
+  if type(reason) == "string" and reason:find("^later_") then return Text.StepBlocked(reason) end
+  return PAUSE[reason] or reason
+end
 
 -------------------------------------------------------------------------------
 -- An unproven purchase or open (the Progress page's "uncertain" mode): what
@@ -155,7 +157,7 @@ local function WithButtons(lines)
 end
 
 -- check = Session.View().check: { result, packs, cost, packsSeen, spentSeen,
--- live }; packsSeen and spentSeen are the changes since the purchase was sent
+-- live, message (a game error right after it was sent) }; packsSeen and spentSeen are the changes since the purchase was sent
 -- (either may be negative: something else changed them), nil when unread
 local CHECK_LEAD = {
   -- a restored attempt stays uncertain until Check Again, even when it matches
@@ -203,6 +205,10 @@ function Text.UncertainMessage(check, reason, notice)
   local lead = Lead(check)
   if reason == "restored" then lead = "You logged out or reloaded while a purchase was on its way. " .. lead end
   lines[#lines + 1] = lead
+  if check.message then
+    lines[#lines + 1] = "The game said: \"" .. check.message .. "\""
+      .. (check.result == "none" and " If you're sure that was about this purchase, discard the order and start again." or "")
+  end
   lines[#lines + 1] = check.live
     and "It may still have gone through. Nothing more is bought until it's confirmed, and this page moves on by itself when it is."
     or "It may still have gone through. Nothing more is bought until it's confirmed: compare the rows above with your bags, then press Check Again."
@@ -286,12 +292,16 @@ end
 local PLAN_LIMITER = {
   balance = "not enough spendable crests in the lower tiers",
   unavailable = "Vaskarn isn't offering the trade into %s",
+  purchasable = "Vaskarn isn't selling the trade into %s (it is grayed out in his window)",
+  unknown_balance = "the game isn't reporting your %s crests right now",
   stock = "Vaskarn is out of %s packs",
   bags = "no bag space for the %s packs",
 }
 -- away: not at Vaskarn, where a trade not seen yet is unknown rather than missing
 function Text.PlanLimiter(plan, season, away)
   local text = PLAN_LIMITER[plan.limiter or ""] or "nothing more fits"
+  -- A trade down plan spends the tiers above (Task #557)
+  if plan.down and plan.limiter == "balance" then text = "not enough spendable crests in the higher tiers" end
   if away and plan.limiter == "unavailable" then
     text = "this character hasn't seen the trade into %s at Vaskarn yet"
   end
@@ -329,6 +339,12 @@ function Text.StepBlocked(reason)
     unavailable = "Vaskarn isn't offering the next step's trade right now.",
     bags = "Free some bag space for the next step's packs.",
     stock = "Vaskarn is out of the next step's packs.",
+    unknown_balance = "The game isn't reporting your crests right now, so the next step can't be bought.",
+    later_unavailable = "Vaskarn isn't offering the trade for a later step right now, so this step would leave you partway. Nothing more is bought.",
+    later_purchasable = "Vaskarn won't sell the trade for a later step right now (grayed out in his window), so this step would leave you partway. Nothing more is bought.",
+    later_changed = "Vaskarn's price for a later step changed since you approved the plan, so nothing more is bought. Discard the order and plan again.",
+    later_ambiguous = "Vaskarn lists the pack for a later step more than once, so this step could leave you partway. Nothing more is bought.",
+    later_stock = "Vaskarn doesn't have enough packs for a later step, so this step would leave you partway. Nothing more is bought.",
     read_only = "Your saved exchange data is from a newer version of the addon and can't be updated, so nothing is bought.",
   }
   return map[reason] or "The next step can't start right now."
@@ -339,6 +355,21 @@ end
 function Text.DownWarning(season, from, to, spend, receive, noRefund)
   return string.format("Trading down: spend %s to receive %s, a lower tier.%s",
     Text.Crests(season, from, spend), Text.Crests(season, to, receive), noRefund and "" or " It can't be refunded.")
+end
+
+-- A trade down plan in words (Task #557): every tier it spends from your
+-- balances with the amount, the nearest first, for what it gives
+function Text.DownPlanWarning(season, plan, noRefund)
+  local parts = {}
+  local index = Seasons.TierIndex(season, plan.target) or 0
+  for i = index + 1, #season.tiers do
+    local key = season.tiers[i].key
+    local n = plan.givenUp and plan.givenUp[key]
+    if n and n > 0 then parts[#parts + 1] = Text.Crests(season, key, n) end
+  end
+  local spent = #parts > 1 and (table.concat(parts, ", ", 1, #parts - 1) .. " and " .. parts[#parts]) or (parts[1] or "nothing")
+  return string.format("Trading down: spend %s to receive %s, a lower tier.%s", spent,
+    Text.Crests(season, plan.target, plan.gives or plan.crests), noRefund and "" or " It can't be refunded.")
 end
 
 -- The same before an amount is set

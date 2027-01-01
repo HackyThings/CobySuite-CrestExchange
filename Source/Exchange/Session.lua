@@ -55,7 +55,7 @@ local Observer = CobysCrestExchange.Observer
 local E = CobysCrestExchange.Events
 
 local BUY_WATCHDOG = 10
-local REFUSAL_WINDOW = 1.5   -- seconds after sending in which a UI error counts as its refusal
+local REFUSAL_WINDOW = 1.5   -- seconds after sending in which a UI error is shown beside an unproven purchase
 local OPEN_WATCHDOG = 6
 local BUY_REREAD = 1
 local SETTLE_OPEN = 1.5
@@ -74,7 +74,7 @@ local function NewState()
   return { state = ST.IDLE, order = nil, ledger = nil, frozenQuote = nil, notice = nil, reason = nil,
     needsPress = false, advisorOnly = false, stopRequested = false, auto = false, lootPending = false,
     openBase = nil, uncertainKind = nil, liveAttempt = nil, refusal = nil, blocked = false, receipt = nil,
-    plan = nil, frozenPlan = nil, livePlan = nil, autoStarted = false, noAutoStep = false, timers = {} }
+    plan = nil, frozenPlan = nil, livePlan = nil, planHold = false, autoStarted = false, noAutoStep = false, timers = {} }
 end
 local S = NewState()
 
@@ -162,7 +162,7 @@ function Session.View()
       local result, dp, ds = Buyer.Classify(S.order, attempt, obs)
       view.check = { result = result, packs = attempt.packs, cost = attempt.packs * S.order.cost,
         packsSeen = result ~= "unknown" and dp or nil, spentSeen = result ~= "unknown" and ds or nil,
-        live = attempt == S.liveAttempt }
+        live = attempt == S.liveAttempt, message = S.refusal }
     end
   end
   return view
@@ -196,14 +196,27 @@ local function StopAuto()
   CancelTimer("auto")
 end
 
+-- Any interruption of a plan (Stop, combat, Vaskarn's window closing, a pause,
+-- an unproven purchase), whatever the step is doing, holds its next purchase
+-- for the player's press. Its own flag, since S.stopRequested ends with the
+-- order; only Buy Step or a confirmed review clears it (Task #560). Returns
+-- whether a next buy was already queued.
+local function HoldPlan()
+  if S.plan then S.planHold = true end
+  local queued = S.timers.next ~= nil
+  CancelTimer("next")
+  return queued
+end
+
 local StartPlanStep   -- defined with the other plan functions below
 
 -- A plan approved this session goes on to its next buy step by itself while
 -- Vaskarn's window is open and the player is out of combat, as long as a
 -- purchase with no press behind it is allowed (chunkWithoutPress, and the game
 -- hasn't asked for presses); StartPlanStep re-quotes it live and refuses on
--- any change from the approved terms
+-- any change from the approved terms. An interrupted plan waits (HoldPlan).
 local function AutoNextStep(plan)
+  if S.planHold then return Enter(ST.NEXT_STEP, nil, "stopped") end
   if S.livePlan ~= plan or S.noAutoStep or S.needsPress or S.advisorOnly or not Seasons.CAPABILITIES.chunkWithoutPress then return end
   local obs = Observer.Current()
   if obs.inCombat or not (obs.merchant and obs.merchant.isExchange) then return end
@@ -265,6 +278,7 @@ end
 
 local function Pause(reason, notice)
   StopAuto()
+  HoldPlan()
   CancelTimer("buy"); CancelTimer("settle")
   S.stopRequested = false
   Enter(ST.PAUSED, notice, reason)
@@ -402,6 +416,7 @@ local function Resolve(result, dp, ds, obs)
   end
   Log("Purchase %s: %d packs arrived, %d crests left: %s", result, dp or 0, ds or 0, Snapshot(obs, S.order))
   S.uncertainKind = "buy"
+  HoldPlan()
   Enter(ST.UNCERTAIN, nil, "buy_" .. result)
 end
 
@@ -412,20 +427,19 @@ function Session._OnBuyWatchdog()
   if S.state ~= ST.WAITING_FOR_PURCHASE or not S.ledger.attempt then return end
   local result, dp, ds = Buyer.Classify(S.order, S.ledger.attempt, obs)
   if result == "complete" then return Resolve(result, dp, ds, obs) end
-  if result == "none" and (S.refusal or S.blocked) then
+  -- Only a blocked call is proof that nothing was bought. An error message may
+  -- be another action's and the purchase still land, so it stays unproven
+  -- (Task #560): buying the rest then could buy the same packs twice.
+  if result == "none" and S.blocked then
     Ledger.ResolveNotBought(S.ledger)
-    if S.blocked then
-      -- A step that bought by itself (no press behind it) asks for a press
-      -- next time, rather than giving up buying from this window
-      if S.ledger.purchased == 0 and not S.autoStarted then S.advisorOnly = true else S.needsPress = true end
-      -- and no later step of this session's plans buys by itself again
-      if S.autoStarted then S.noAutoStep = true end
-    end
-    local reason = S.blocked and "blocked" or "refused"
-    local message = S.refusal
-    Log("Nothing was bought: %s%s", reason, message and (" (" .. tostring(message) .. ")") or "")
+    -- A step that bought by itself (no press behind it) asks for a press
+    -- next time, rather than giving up buying from this window
+    if S.ledger.purchased == 0 and not S.autoStarted then S.advisorOnly = true else S.needsPress = true end
+    -- and no later step of this session's plans buys by itself again
+    if S.autoStarted then S.noAutoStep = true end
+    Log("Nothing was bought: blocked")
     S.refusal, S.blocked = nil, false
-    return Pause(reason, message)
+    return Pause("blocked")
   end
   Resolve(result, dp, ds, obs)
 end
@@ -512,6 +526,25 @@ function Session.ResumeReserve(tierKey)
   if step and step.from == tierKey then return StepReserve(step) end
 end
 
+-- Why a trade after the current step can't go through as Vaskarn shows it now,
+-- or nil: the crests this step spends would be stranded partway (Task #560).
+-- Each must also be one listing the buyer could find again. Whether later
+-- balances suffice isn't asked: the steps before them make those.
+local function LaterStepBlocked(plan, obs)
+  for i = plan.index + 1, #plan.steps do
+    local step = plan.steps[i]
+    if step.kind ~= "open" then
+      local offer = obs.merchant.offers[step.key]
+      if not offer then return "later_unavailable" end
+      if offer.isPurchasable == false then return "later_purchasable" end
+      if offer.costPerUnit ~= step.cost or offer.yieldPerUnit ~= step.yield then return "later_changed" end
+      if offer.numAvailable and offer.numAvailable >= 0 and offer.numAvailable < step.packs then return "later_stock" end
+      local index, why = CobysCrestExchange.Merchant.ResolveIndex(offer)
+      if not index then return why == "missing" and "later_unavailable" or "later_" .. why end
+    end
+  end
+end
+
 local function Approve(fingerprint, autoOpen)
   if S.state ~= ST.REVIEWING then return end
   if S.frozenPlan then return ApprovePlan(fingerprint, autoOpen) end
@@ -521,6 +554,19 @@ local function Approve(fingerprint, autoOpen)
   if fingerprint ~= q.fingerprint or not current or current.fingerprint ~= q.fingerprint then
     S.frozenQuote = nil
     return Enter(ST.SELECTING, "changed")
+  end
+  -- A plan step that has bought nothing yet starts here too: the later trades
+  -- must still go through. One partly bought goes on, since its crests are
+  -- already partly spent and the player has just confirmed the rest.
+  if OrderPlanStep() and S.ledger.purchased == 0 then
+    local fresh = Fresh()
+    if S.state ~= ST.REVIEWING or S.frozenQuote ~= q then return end   -- the rebuild changed the terms
+    local later = LaterStepBlocked(S.plan, fresh)
+    if later then
+      S.frozenQuote = nil
+      Log("The rest of plan step %d not started: %s", S.plan.index, later)
+      return Pause(later)
+    end
   end
   local obs = Observer.Current()
   autoOpen = autoOpen == true and Seasons.CAPABILITIES.autoOpenAfterClose
@@ -539,7 +585,7 @@ local function Approve(fingerprint, autoOpen)
     S.ledger = Ledger.New(S.order)
   end
   S.frozenQuote = nil
-  S.needsPress, S.stopRequested, S.autoStarted = false, false, false
+  S.needsPress, S.stopRequested, S.autoStarted, S.planHold = false, false, false, false
   Log("Approved %s: %d packs for %d (%d a pack, keep at least %d, limited by %s): %s", S.order.key, S.order.approvedPacks,
     q.spend, S.order.cost or 0, S.order.reserve or 0, tostring(q.limiter), Snapshot(obs, S.order))
   Enter(ST.BUYING)
@@ -605,6 +651,11 @@ StartPlanStep = function(auto)
       tostring(q.packs), tostring(q.cost), tostring(q.yield), tostring(step.packs), tostring(step.cost), tostring(step.yield))
     return Enter(ST.NEXT_STEP, nil, "offer_changed")
   end
+  local later = LaterStepBlocked(plan, obs)
+  if later then
+    Log("Plan step %d not started: %s", plan.index, later)
+    return Enter(ST.NEXT_STEP, nil, later)
+  end
   S.order = Ledger.NewOrder(q, { now = Seams.Call("Time") or 0, season = obs.season and obs.season.key,
     npcID = obs.merchant.npcID, destCurrencyID = DestCurrency(obs, q.product), autoOpen = plan.autoOpen })
   S.order.planStep = plan.index
@@ -639,7 +690,8 @@ end
 ApprovePlan = function(fingerprint, autoOpen)
   local frozen = S.frozenPlan
   local obs = Fresh()
-  local opts = { spend = frozen.opts.spend, reserves = frozen.opts.reserves }
+  -- A trade down plan is rebuilt as one (Task #557)
+  local opts = { spend = frozen.opts.spend, reserves = frozen.opts.reserves, direction = frozen.opts.direction }
   local again = CobysCrestExchange.Plan.Build(obs, frozen.target, frozen.crests, opts)
   S.frozenPlan = nil
   if fingerprint ~= frozen.fingerprint or again.fingerprint ~= frozen.fingerprint then
@@ -664,6 +716,7 @@ ApprovePlan = function(fingerprint, autoOpen)
     Log("  step %d: %s %s x%d (%s)", i, st.kind or "trade", tostring(st.key), st.packs or 0,
       st.kind == "open" and "opens packs you have" or string.format("spends %d %s", st.spend or 0, tostring(st.from)))
   end
+  S.planHold = false
   StartPlanStep()
 end
 
@@ -748,11 +801,11 @@ end
 
 local COMMANDS = {
   stop = function()
+    local queued = HoldPlan()
     if S.state == ST.BUYING then return Pause("stopped") end
     if S.state == ST.WAITING_FOR_PURCHASE then S.stopRequested = true; return Enter(S.state, "stopping") end
     if S.auto then StopAuto(); return Enter(S.state, "auto_stopped") end
-    -- A plan's next step about to buy by itself waits for the press instead
-    if S.timers.next then CancelTimer("next"); return Enter(S.state, nil, "stopped") end
+    if queued then return Enter(S.state, nil, "stopped") end
   end,
   continue = function() if S.state == ST.BUYING and S.needsPress then Step() end end,
   leave_rest = function() if S.state == ST.READY_TO_OPEN or S.state == ST.PAUSED then Complete("left") end end,
@@ -765,7 +818,11 @@ local COMMANDS = {
     if S.plan then Store.ClearPlan() end
     Reset(); Enter(ST.IDLE)
   end,
-  next_step = function() if S.state == ST.NEXT_STEP then StartPlanStep() end end,
+  next_step = function()
+    if S.state ~= ST.NEXT_STEP then return end
+    S.planHold = false
+    StartPlanStep()
+  end,
   done = function()
     if S.state == ST.COMPLETE or not S.order then Reset(); Enter(ST.IDLE) end
   end,
@@ -803,6 +860,7 @@ end
 local function OnMerchantChanged(state)
   if state == "other" and S.auto then StopAuto() end
   if state == "closed" or state == "other" then
+    if HoldPlan() then return Enter(S.state, nil, "stopped") end
     if S.state == ST.REVIEWING then AbandonReview(); return Enter(ST.SELECTING, "changed") end
     if S.state == ST.BUYING then return Pause("merchant_closed") end
     if S.state == ST.WAITING_FOR_PURCHASE then S.stopRequested = true; return end
@@ -868,13 +926,13 @@ function Session.WantsGameEvent(event) return GAME_EVENTS[event] == true end
 function Session.OnGameEvent(event, a, b)
   if event == "ADDON_ACTION_BLOCKED" or event == "ADDON_ACTION_FORBIDDEN" then
     if a == "CobysCrestExchange" then
-      S.blocked = true
+      -- Only the purchase itself being blocked proves it wasn't made
+      if type(b) == "string" and b:find("BuyMerchantItem", 1, true) then S.blocked = true end
       Log("%s: %s", event, tostring(b))
     end
   elseif event == "UI_ERROR_MESSAGE" then
     local message = not Seams.IsSecret(b) and b or nil
-    -- Only an error right after the purchase was sent is its refusal: one
-    -- later in the wait (another action's) must not resolve the attempt
+    -- Shown beside the purchase if it stays unproven; it never settles one
     local now = Seams.Call("Now")
     if S.state == ST.WAITING_FOR_PURCHASE and S.sentAt and now and now - S.sentAt <= REFUSAL_WINDOW then
       S.refusal = message
@@ -906,6 +964,7 @@ function Session.OnGameEvent(event, a, b)
     end
   elseif event == "PLAYER_REGEN_DISABLED" then
     StopAuto()
+    if HoldPlan() then return Enter(S.state, nil, "stopped") end
     if S.state == ST.BUYING then Pause("combat")
     elseif S.state == ST.WAITING_FOR_PURCHASE then S.stopRequested = true
     elseif S.state == ST.REVIEWING then AbandonReview(); Enter(ST.SELECTING, "changed")
@@ -1006,12 +1065,30 @@ RawNextAction = function()
   return nil
 end
 
+-- Whether a saved order's key, pack and crest are one product of the season
+local function MatchesSeason(order)
+  local season = Observer.Season()
+  if not season then return true end
+  local product = Seasons.ProductByKey(season, order.key)
+  if not product or product.itemID ~= order.itemID then return false end
+  local tier = Seasons.Tier(season, product.to)
+  return order.destCurrencyID == nil or (tier ~= nil and tier.currencyID == order.destCurrencyID)
+end
+
 -- At login: bring a saved order back as PAUSED or UNCERTAIN (completed
 -- through the normal plan advancement when nothing is left), or a saved plan
 -- with no order as NEXT_STEP; never buying
 function Session.Restore()
   S.plan = Store.GetPlan()
   local order, ledger = Store.GetOrder()
+  if order and not MatchesSeason(order) then
+    -- A saved order whose pack isn't the one its key names would open
+    -- another pack than it counts (Task #558): it goes, and its plan with it
+    Log("Dropped a saved order that doesn't match the season: %s, item %s", tostring(order.key), tostring(order.itemID))
+    Store.ClearOrder("unreadable")
+    Store.ClearPlan()
+    S.plan, order, ledger = nil, nil, nil
+  end
   if not order then
     if S.plan then Enter(ST.NEXT_STEP, nil, "restored") end
     return

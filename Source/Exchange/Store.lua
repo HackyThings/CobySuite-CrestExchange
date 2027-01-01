@@ -66,7 +66,7 @@ local function CleanOffers(offers)
       and Whole(o.sourceCurrencyID) and Whole(o.costPerUnit) and o.costPerUnit > 0
       and Whole(o.yieldPerUnit) and o.yieldPerUnit > 0 then
       list[#list + 1] = { key = o.key, itemID = o.itemID, sourceCurrencyID = o.sourceCurrencyID,
-        costPerUnit = o.costPerUnit, yieldPerUnit = o.yieldPerUnit }
+        costPerUnit = o.costPerUnit, yieldPerUnit = o.yieldPerUnit, grayed = o.grayed == true or nil }
     end
   end
   return { seenAt = Whole(offers.seenAt) and offers.seenAt or 0,
@@ -109,6 +109,9 @@ local function CleanSeasonBucket(bucket)
     if ok then
       clean.order = { order = order, ledger = ledger }
     else
+      -- Its plan goes too: with the step's purchases unknown, Buy Step would
+      -- buy the whole step again (Task #558)
+      clean.plan = nil
       table.insert(clean.history, 1, { key = "?", packs = 0, spent = 0, received = 0,
         outcome = "unreadable", endedAt = 0 })
       -- The row in front never pushes the history past its cap (Task #538)

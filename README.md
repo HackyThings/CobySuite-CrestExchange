@@ -4,12 +4,13 @@
   <img src="https://raw.githubusercontent.com/HackyThings/CobySuite-CrestExchange/main/.publish-meta/icon/cobys-crest-exchange-224.jpg" width="160" alt="Coby's Crest Exchange">
 </p>
 
-A better crest exchange at Vaskarn in Silvermoon (WoW Midnight 12.1.5). Choose how many crests you want, see what each way of getting them costs, and let one button run the buying and opening.
+A better crest exchange at Vaskarn in Silvermoon (WoW Midnight 12.1.7). Choose how many crests you want, see what each way of getting them costs, and let one button run the buying and opening.
 
 ## Features
 
 - Every way of getting your crests, priced for the amount you choose.
 - Plans across your lower tiers, with the crest packs already in your bags counted, Warbound reward packs of Mistcrests included.
+- Trading down reaches past the tier just above when it runs short: the nearest tier is spent first, then higher tiers one step at a time, and Review names every tier it gives up.
 - Packs you already hold open from the first page, wherever you are, and the same press opens the first one. A plan that starts by opening them can be started anywhere.
 - Few presses: a tier you pick starts at one pack with the best route chosen, and while Vaskarn's window stays open each step of a plan buys itself.
 - No crest caps to plan around: the crests have no cap for the rest of the season, so nothing is held back for one.
@@ -54,7 +55,7 @@ Stop, combat, or closing Vaskarn's window pauses the buying; nothing more is bou
 
 ## License
 
-Copyright (C) 2026 Cobanyte. Released under the GNU General Public License, version 2 (see [LICENSE](LICENSE)).
+Copyright (C) 2026-2027 Cobanyte. Released under the GNU General Public License, version 2 (see [LICENSE](LICENSE)).
 
 ## Issues / feedback
 

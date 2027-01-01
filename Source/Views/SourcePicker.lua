@@ -9,7 +9,8 @@
 -- (with no amount, when nothing can give a pack, the routes show greyed and
 -- can't be chosen; a locked one still opens its requirements):
 --   * trade up from the tier below      "Spend 60 Hero (2 packs)"
---   * trade down from the tier above
+--   * trade down from the tier above, reaching further up the ladder when
+--     that tier alone is short (a trade down plan, Task #557)
 --   * a plan using every lower tier     "Spend 30 Hero, 90 Champion in 2 steps"
 -- A route that can't reach the amount says why, and a locked trade opens its
 -- requirements when clicked. A route that works is chosen for you (the plan
@@ -89,6 +90,12 @@ local function TradeRoute(ctx, product)
   return route
 end
 
+local function Reserves(ctx)
+  local reserves = {}
+  for _, tier in ipairs(ctx.season.tiers) do reserves[tier.currencyID] = Store.GetReserve(tier.currencyID) end
+  return reserves
+end
+
 -- A plan's Spend choices live on the plan page; a new target starts with all on
 local function PlanOptions(ctx, tierKey)
   local ps = Views.Plan.state
@@ -96,9 +103,49 @@ local function PlanOptions(ctx, tierKey)
     ps.target, ps.crests, ps.spend = tierKey, nil, {}
     for _, tier in ipairs(Plan.SourceTiers(ctx.season, tierKey)) do ps.spend[tier.key] = true end
   end
-  local reserves = {}
-  for _, tier in ipairs(ctx.season.tiers) do reserves[tier.currencyID] = Store.GetReserve(tier.currencyID) end
-  return { spend = ps.spend, reserves = reserves }
+  return { spend = ps.spend, reserves = Reserves(ctx) }
+end
+
+-- A trade down may spend every tier above the target, nearest first, each
+-- held to its reserve (Task #557)
+local function DownOptions(ctx, tierKey)
+  local spend = {}
+  for _, tier in ipairs(Plan.SourceTiers(ctx.season, tierKey, true)) do spend[tier.key] = true end
+  return { spend = spend, reserves = Reserves(ctx), direction = "down" }
+end
+
+-- The trade down into a tier (Task #557): the plain trade while the tier just
+-- above pays for it alone, else a trade down plan that reaches further up
+-- the ladder for the rest (Hero to Champion, then Champion to Veteran), so
+-- Max and the amount count the whole chain. Still never chosen for you.
+local function DownRoute(ctx, product, tierKey)
+  local route = TradeRoute(ctx, product)
+  -- A pack he lists but won't sell (grayed out) stays the trade's own reason
+  if not route.open or (route.quote and route.quote.limiter == "purchasable") then return route end
+  local plan = Plan.Build(ctx.obs, tierKey, S.crests, DownOptions(ctx, tierKey))
+  if plan.status == "none" then return route end
+  route.downPlan = plan
+  route.max = math.max(route.max or 0, plan.maxCrests or 0)
+  if route.ok then return route end
+  local season = ctx.season
+  -- Stopped further up the ladder by something other than crests: say that,
+  -- not that the tier above is short (Task #560)
+  if plan.maxCrests == 0 and (plan.limiter == "unknown_balance" or plan.limiter == "purchasable") then
+    route.planWhy = true
+    route.line, route.blocked = "None right now: " .. T.PlanLimiter(plan, season), true
+  elseif plan.status == "ok" then
+    route.kind, route.plan, route.ok, route.blocked = "plan", plan, true, nil
+    local parts = {}
+    for _, tier in ipairs(Plan.SourceTiers(season, tierKey, true)) do
+      local n = plan.givenUp and plan.givenUp[tier.key]
+      if n and n > 0 then parts[#parts + 1] = T.Crests(season, tier.key, n) end
+    end
+    route.line = string.format("Gives up %s, one for one, in %d %s", table.concat(parts, ", "), #plan.steps,
+      T.Plural(#plan.steps, "step", "steps"))
+  elseif S.crests and (plan.maxCrests or 0) > (route.quote and route.quote.maxCrests or 0) then
+    route.line, route.blocked = string.format("Up to %s now, from the tiers above", T.Crests(season, tierKey, route.max)), nil
+  end
+  return route
 end
 
 local function Away(ctx) return not (ctx.obs.merchant and ctx.obs.merchant.isExchange) end
@@ -175,6 +222,8 @@ end
 -- What limits a route, in a few words
 local function RouteWhy(r, page)
   if r.kind == "plan" then return r.plan and T.PlanLimiter(r.plan, page.season, page.away) end
+  -- A trade down's Max is its whole chain's (Task #557)
+  if r.downPlan and (r.planWhy or (r.downPlan.maxCrests or 0) > 0) then return T.PlanLimiter(r.downPlan, page.season, page.away) end
   if r.quote then
     if (r.max or 0) == 0 then return T.WhyNone(page.season, r.quote) end
     return T.Limiter(r.quote.limiter or "")
@@ -202,7 +251,7 @@ local function Routes(ctx, tierKey)
     list[#list + 1] = plan
   end
   for _, product in ipairs(downs) do
-    if #list < TILES then list[#list + 1] = TradeRoute(ctx, product) end
+    if #list < TILES then list[#list + 1] = DownRoute(ctx, product, tierKey) end
   end
   return list
 end
@@ -452,7 +501,8 @@ local function FillTile(tile, route, chosen, waiting)
   -- (it names the limit in Max's tooltip) isn't shown as the way (Task #236)
   local lit = selected and route.ok
   tile.Glow:SetShown(lit)
-  tile.Adjust:SetShown(route.kind == "plan" and selected)
+  -- Adjust opens the plan page's Spend boxes, which are for the plan up only
+  tile.Adjust:SetShown(route.kind == "plan" and not route.down and selected)
   if route.locked then
     tile.Badge:SetAtlas("AdventureMapIcon-Lock"); tile.Badge:Show()
   elseif selected and route.ok then
@@ -605,6 +655,23 @@ local function Finish(lines, ctx, chosen, skipVisit)
   return table.concat(lines, "\n")
 end
 
+-- Every step of a plan spelled out, in the order the presses come, in `fit`
+-- lines at most, then how the presses go when there is room
+local function StepLines(lines, ctx, plan, fit)
+  local first, steps = #lines, plan.steps
+  for i, step in ipairs(steps) do
+    if i == fit and #steps > fit then
+      local left = #steps - i + 1
+      lines[#lines + 1] = string.format("%s%d %s: Review Plan lists them all.", i > 1 and "and " or "", left,
+        i > 1 and T.Plural(left, "more step", "more steps") or "steps")
+      return
+    end
+    lines[#lines + 1] = step.kind == "open" and string.format("Step %d: %s", i, T.StepWords(ctx.season, step))
+      or string.format("Step %d: %s  (%s)", i, T.StepWords(ctx.season, step), T.Packs(step.packs))
+  end
+  if #lines - first < fit then lines[#lines + 1] = PlanFlow(plan) end
+end
+
 local function SummaryText(page, ctx, tierKey, chosen, room)
   local lines = {}
   local anyOpen = false
@@ -612,6 +679,14 @@ local function SummaryText(page, ctx, tierKey, chosen, room)
   if not anyOpen then
     lines[#lines + 1] = ClosedLine(page.routes)
     return Finish(lines, ctx, chosen, true)
+  end
+  local away = (ctx.obs.merchant and ctx.obs.merchant.isExchange) and 0 or 1
+  if chosen and chosen.down and chosen.kind == "plan" then
+    -- A trade down plan (Task #557): every tier it spends, then its steps
+    -- (the warning can take two lines)
+    lines[#lines + 1] = Warn(T.DownPlanWarning(ctx.season, chosen.plan))
+    StepLines(lines, ctx, chosen.plan, math.max(1, room - 3 - away))
+    return Finish(lines, ctx, chosen)
   end
   if chosen and chosen.down then
     local q = chosen.quote
@@ -630,19 +705,7 @@ local function SummaryText(page, ctx, tierKey, chosen, room)
     lines[#lines + 1] = "Only a trade down is open: click it if you want to give up a higher tier for this one."
   elseif chosen.ok and chosen.kind == "plan" then
     -- Every step spelled out, in the order the presses come, as far as the room allows
-    local steps = chosen.plan.steps
-    local fit = math.max(1, room - 1 - ((ctx.obs.merchant and ctx.obs.merchant.isExchange) and 0 or 1))
-    for i, step in ipairs(steps) do
-      if i == fit and #steps > fit then
-        local left = #steps - i + 1
-        lines[#lines + 1] = string.format("%s%d %s: Review Plan lists them all.", i > 1 and "and " or "", left,
-          i > 1 and T.Plural(left, "more step", "more steps") or "steps")
-        break
-      end
-      lines[#lines + 1] = step.kind == "open" and string.format("Step %d: %s", i, T.StepWords(ctx.season, step))
-        or string.format("Step %d: %s  (%s)", i, T.StepWords(ctx.season, step), T.Packs(step.packs))
-    end
-    if #lines < fit then lines[#lines + 1] = PlanFlow(chosen.plan) end
+    StepLines(lines, ctx, chosen.plan, math.max(1, room - 1 - away))
   elseif chosen.ok then
     lines[#lines + 1] = FlowWords(1, 0)
   end
@@ -731,7 +794,8 @@ function Get.Review(p)
   local route = p.chosen
   if not (route and route.ok) then return end
   if route.kind == "plan" then
-    Views.Plan.state.crests = S.crests
+    -- The plan page's amount is the plan up's; a trade down plan has no page
+    if not route.down then Views.Plan.state.crests = S.crests end
     return Bus():Fire(E.PlanReviewRequested, route.plan)
   end
   Bus():Fire(E.SelectionChanged, { tier = S.tier, productKey = route.key, crests = S.crests })

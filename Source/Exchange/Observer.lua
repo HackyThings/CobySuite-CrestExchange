@@ -69,7 +69,7 @@ local function ReadMerchant(season)
   local list = {}
   for key, offer in pairs(m.offers) do
     list[#list + 1] = { key = key, itemID = offer.itemID, sourceCurrencyID = offer.sourceCurrencyID,
-      costPerUnit = offer.costPerUnit, yieldPerUnit = offer.yieldPerUnit }
+      costPerUnit = offer.costPerUnit, yieldPerUnit = offer.yieldPerUnit, grayed = offer.isPurchasable == false or nil }
   end
   if #list > 0 then Store.SaveOffers(list, m.npcID) end
 end
@@ -181,6 +181,18 @@ end
 
 -- Tests only
 Observer._test = {
+  -- A game event in its real order: the rebuild, then the message. The
+  -- merchant message goes to Session only, so the real window never moves
+  Event = function(event, ...)
+    local real = Fire
+    Fire = function(name, ...)
+      if name == CobysCrestExchange.Events.MerchantChanged then return CobysCrestExchange.Session:ReceiveEvent(name, ...) end
+      return real(name, ...)
+    end
+    local ok, err = pcall(OnEvent, nil, event, ...)
+    Fire = real
+    if not ok then error(err, 0) end
+  end,
   SetSeason = function(season) local previous = S.season; S.season = season; return previous end,
   SetMerchant = function(state)
     local previous = S.merchant

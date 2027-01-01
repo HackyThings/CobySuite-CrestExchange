@@ -4,6 +4,20 @@ All notable changes to Coby's Crest Exchange are documented here. Format follows
 
 ## [Unreleased]
 
+## [1.0.5] - 2027-01-01
+
+### Changed
+
+- Updated for World of Warcraft patch 12.1.7.
+- **Trading down reaches further up the ladder.** If the tier just above can't pay for what you asked, trading down now uses higher tiers for the rest, one step at a time: for 100 Veteran with 30 Champion and 100 Hero, it counts your 30 Champion, trades 70 Hero for the 70 Champion you're missing, then trades 100 Champion for 100 Veteran. The tier just above always counts first, Max counts the whole chain, and Review names every tier it gives up with the amounts. Trading down is still never picked for you and still needs Vaskarn's Upgrade Practicum.
+
+### Fixed
+
+- A trade down that opens a pack of the tier above to pay for itself now says what it gives up, instead of "spend nothing".
+- **An unconfirmed purchase can't be bought again in the same order.** If the game shows an error right after a purchase and nothing has arrived yet, the exchange now waits until it's clear whether it went through, and counts it if it did. It used to call the purchase refused and let you buy the same packs again. If you're sure the game refused it, discard the order and start again.
+- **Stop now holds between a plan's steps.** If you pressed Stop, entered combat or closed Vaskarn's window during a step, the next step could still buy by itself once the packs were open. It now waits for you to press Buy Step.
+- Before a plan's step starts buying, the exchange now checks that Vaskarn still offers every later trade at the price you approved. If one isn't available, it stops before spending on that step. A plan that needs a grayed-out trade, or a crest balance the game isn't reporting, is no longer offered.
+
 ## [1.0.4] - 2026-10-25
 
 ### Changed

@@ -403,10 +403,12 @@ local function PlanModel(ctx, view)
   local plan, season = view.plan, ctx.season
   local model = { season = season, nodes = {}, links = {} }
   local targetIndex = Seasons.TierIndex(season, plan.target)
+  -- A trade down plan (Task #557) spends the tiers above the target instead
+  local down = CobysCrestExchange.Plan.IsDown(season, plan)
   for i, tier in ipairs(season.tiers) do
     local t = ctx.obs.tiers[tier.key]
     model.nodes[tier.key] = { icon = t and t.currency.icon, value = T.Count(t and t.currency.ok and t.currency.quantity or nil),
-      glow = i == targetIndex, dim = i > targetIndex }
+      glow = i == targetIndex, dim = down and i < targetIndex or (not down and i > targetIndex) }
   end
   for i, s in ipairs(plan.steps) do
     local state = (i < plan.index) and "done" or (i == plan.index and view.state ~= "NEXT_STEP" and "current") or "pending"
@@ -415,8 +417,10 @@ local function PlanModel(ctx, view)
       local node = model.nodes[s.to]
       if node then node.sub = string.format("Step %d: %s%s", i, T.StepWords(season, s), state == "done" and " (done)" or "") end
     else
-      model.links[s.to] = { state = state, label = string.format("Step %d: %s, %s to %s", i, T.Packs(s.packs),
-        T.Crests(season, s.from, s.spend or s.packs * s.cost), T.Crests(season, s.to, s.packs * s.yield)) }
+      -- A trade down runs the other way: its link sits above the destination
+      local stepDown = CobysCrestExchange.Plan.StepIsDown(season, s)
+      model.links[stepDown and s.from or s.to] = { state = state, down = stepDown, label = string.format("Step %d: %s, %s to %s",
+        i, T.Packs(s.packs), T.Crests(season, s.from, s.spend or s.packs * s.cost), T.Crests(season, s.to, s.packs * s.yield)) }
     end
   end
   return model
